@@ -1,0 +1,1 @@
+After each requested game update, test the changes, rebuild RiftDrive.zip with all runtime files and licenses, and publish the update to https://github.com/chibachaseygaming-arch/deathfall-I.git on main. Verify the remote commit. Preserve existing remote work and exclude local previews and temporary tests.

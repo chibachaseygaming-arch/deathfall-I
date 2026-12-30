@@ -1,0 +1,49 @@
+<!doctype html><meta charset=utf-8><title>RIFT // DRIVE</title>
+<style>
+body{margin:0;background:#161528;color:#fff9ec;overflow:hidden;font: bold clamp(12px,1.1vw,18px) Consolas,monospace;letter-spacing:.07em}
+canvas{display:block}#menu{position:fixed;inset:0;background:linear-gradient(90deg,#0c0d20fa,#101029bb 35%,transparent 76%);display:flex;flex-direction:column;justify-content:center;align-items:start;padding-left:7vw}
+b,em{color:#dbff49}h1{font:italic 1000 min(12vw,19vh)/.8 Impact,'Arial Black',sans-serif;letter-spacing:-.055em;margin:4vh 0}
+button{background:#dbff49;color:#14142a;border:0;font:900 18px Arial;padding:18px 42px;cursor:pointer;transform:skew(-8deg);margin:3vh 0}button:hover{background:white}
+p{line-height:1.75;margin:0}#hud{position:fixed;inset:0;pointer-events:none;text-shadow:1px 2px 4px black;box-shadow:inset 0 0 10vw #0b102966}
+#top,#hint,#cross{position:absolute;left:50%;transform:translate(-50%,-50%);white-space:nowrap}#top{top:6%}#hint{top:70%}#cross{top:50%;font:26px Arial}
+#left,#right{position:absolute;bottom:5%;background:#121529dc;padding:14px 22px;border-left:4px solid #dbff49}#left{left:4%}#right{right:4%}strong{font:italic 900 32px Arial}
+#menu{overflow:auto;justify-content:safe center}
+#actions{display:flex;gap:15px;align-items:center}
+#actions button{padding:14px 22px;margin:2vh 0;font-size:15px}
+#dev,#home{color:white;background:#20223a;border:1px solid #8b92ab}
+#actions button:hover{background:white;color:#15182c}
+@media(max-height:720px){h1{font-size:13vh;margin:2vh 0}#menu{font-size:12px}}
+#campaign{margin:1vh 0 0;display:flex;gap:8px}#campaign[hidden]{display:none}
+select{background:#191c32;color:#fff;border:1px solid #8c94ad;padding:9px;font:bold 14px Consolas,monospace}
+#task{position:absolute;top:10%;width:100%;text-align:center;color:#dbff49}
+#brief{max-width:55vw}h1{font-size:min(11vw,16vh);margin:3vh 0}
+@media(max-height:740px){h1{font-size:11vh;margin:1vh 0}}
+#hangar{margin:8px 0;max-width:85vw}#spec{font-size:12px}#right{font-size:13px}
+@media(max-height:830px){h1{font-size:11vh;margin:1vh 0}#menu{font-size:12px}#actions button{margin:1vh 0}}
+#meter{position:absolute;bottom:16%;left:50%;transform:translateX(-50%);text-align:center;font-size:12px;color:#dbff49;min-width:150px}
+#meter strong{color:white;font-variant-numeric:tabular-nums}
+#meter i{display:block;height:6px;background:repeating-linear-gradient(100deg,currentColor 0 6px,transparent 6px 9px);transform-origin:left}
+#meter.fast{color:#63ffff;text-shadow:0 0 10px #008baf}
+#meter.fast:before{content:'LAUNCH BOOST';display:block;letter-spacing:.2em}
+#meter.chain{color:#63ffff}#meter.chain:before{content:attr(data-chain);display:block;letter-spacing:.14em}
+#seal{position:fixed;inset:0;background:#02050b;pointer-events:none;opacity:0;z-index:1}
+#hud.seated #left,#hud.seated #right,#hud.seated #meter{display:none}
+#hud.seated #top{top:10%}#hud.seated #task{top:14%;font-size:clamp(10px,1vw,15px)}#hud.seated #hint{top:66%}
+#hud.entering>div{visibility:hidden}
+</style>
+<div id=seal></div><div id=hud hidden><div id=meter><strong id=speed>0</strong> KM/H<i id=gauge></i></div><div id=task></div><div id=top></div><div id=cross>+</div><div id=hint></div><div id=left></div><div id=right></div></div>
+<div id=menu><b id=status>01 / ROOFTOP SURVIVAL</b><h1>RIFT<br><em>DRIVE</em></h1>
+<div id=campaign><select aria-label="Mega mission" id=mega></select><select aria-label="Level" id=level></select></div><div id=hangar><select aria-label="Mech loadout" id=loadout></select> <b id=spec></b></div><p id=brief>Dodge red cannon lasers. Survive three waves.<br>Call your mech, press E to open, then E to enter.<br>On foot, your mech follows you and fires automatically.<br>Enemy pilots can steal your battery. Press <b>Q</b> to repel them.</p>
+<div id=actions><button id=start>DEPLOY &nbsp; ↗</button><button id=dev>Sandbox</button><button id=home hidden>MAIN MENU</button></div>
+
+<p><b>WASD</b> Move &nbsp; <b>SPACE</b> Jump twice / kick off walls<br>
+<b>SHIFT</b> Slide / mech dash &nbsp; <b>RMB</b> Hold to grapple<br>
+<b>LMB</b> Fire &nbsp; <b>R</b> Reload &nbsp; <b>M</b> Call mech &nbsp; <b>F</b> Melee / execute &nbsp; <b>E</b> Open / enter / exit &nbsp; <b>P</b> Mech view &nbsp; <b>ESC</b> Pause<br>
+<b>E × 3</b> Launch • Hold <b>SHIFT + SPACE</b> to chain slide hops<br>Aim at a walker and hold <b>RMB</b> to mount. Hold <b>E</b> to steal its battery.<br>Return to your mech to repair up to <b>120 armor</b>.</p></div>
+<script src=three.js></script><script src=combat-audio.js></script><script src=game.js></script>
+
+
+
+
+
+
