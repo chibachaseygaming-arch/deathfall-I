@@ -2665,27 +2665,62 @@ function scatterSuit(b){
   effects.push(part)
  }
 }
+function bloodStain(point,n,r,surface,pool=false){
+ const mark=new T.Mesh(paintGeo,inkSet(pool?'#67000c':Math.random()<.5?'#94000e':'#b80916').stain)
+ mark.position.copy(point).addScaledVector(n,.032+Math.random()*.006)
+ mark.quaternion.setFromUnitVectors(new V(0,0,1),n)
+ mark.rotateZ(Math.random()*6.28)
+ mark.blood=[...point.toArray(),...n.toArray()]
+ mark.blood.structure=surface?.built
+ mark.scale.setScalar(pool?r*.24:r)
+ let age=0
+ mark.animate=dt=>{
+  age+=dt
+  const size=r*(pool?.24+.76*T.MathUtils.smoothstep(age,0,2):1)*Math.min(1,(60-age)/2)
+  mark.scale.set(size,size*.88,1)
+  return age>=60
+ }
+ scene.add(mark);effects.push(mark)
+}
+function splatterNearby(at,heavy){
+ const surfaces=[floor,...walls.filter(w=>w.parent&&Math.abs(at.x-w.position.x)<w.scale.x/2+7&&Math.abs(at.z-w.position.z)<w.scale.z/2+7)]
+ for(const w of surfaces)w.updateWorldMatrix(true,false)
+ const cast=new T.Raycaster(at,new V(0,-1,0),0,heavy?25:6)
+ const deck=cast.intersectObjects(surfaces,false)[0]
+ if(deck)bloodStain(deck.point,new V(0,1,0),heavy?1.65:.38,deck.object,true)
+ cast.far=heavy?6:3
+ const count=heavy?18:6
+ for(let i=0;i<count;i++){
+  const angle=i*2*Math.PI/count
+  cast.ray.direction.set(Math.sin(angle),Math.random()*.85-.35,Math.cos(angle)).normalize()
+  const h=cast.intersectObjects(surfaces,false)[0]
+  if(!h||h.object===floor)continue
+  const n=h.face.normal.clone().transformDirection(h.object.matrixWorld)
+  bloodStain(h.point,n,(heavy?.72:.29)*(.55+Math.random()),h.object)
+ }
+}
 function impactSpray(at,blood,heavy){
+ if(blood)splatterNearby(at,heavy)
  const bits=[]
- const count=heavy?38:8
+ const count=blood?(heavy?94:21):(heavy?38:8)
  for(let i=0;i<count;i++){
   const chunk=heavy&&i%5===0
-  const size=(chunk?.11:.032)*(blood?1:2.4)*(.65+Math.random())
+  const size=(chunk?.11:.032)*(blood?1.45:2.4)*(.65+Math.random())
   const tint=blood?(chunk?0x56000c:i%2?0xcb001c:0x8c0012):(chunk?0x26303d:i%2?0xff7217:0xffdb78)
   const m=box(scene,...at.toArray(),size,size*(chunk?1.25:2.6),size,tint,!chunk)
-  if(blood)m.geometry=jointGeo
-  const vel=new V().randomDirection().multiplyScalar((blood?3.6:10)*(.4+Math.random()))
+  if(blood)m.geometry=chunk?rockGeo:jointGeo
+  const vel=new V().randomDirection().multiplyScalar((blood?5.1:10)*(.4+Math.random()))
   vel.y=Math.abs(vel.y)+1
   let age=0
   m.animate=dt=>{
    age+=dt;vel.y-=20*dt;m.position.addScaledVector(vel,dt)
    m.rotation.x+=dt*11;m.rotation.z+=dt*7
-   if(m.position.y<.04&&blood&&i%4===0){
-    const mark=new T.Mesh(paintGeo,inkSet('#72000d').stain)
-    mark.position.copy(m.position);mark.position.y=.029
-    mark.rotation.x=-Math.PI/2;mark.rotateZ(Math.random()*6)
-    mark.scale.setScalar(i===0&&heavy?.87:.12+Math.random()*.25)
-    mark.life=45;effects.push(mark);scene.add(mark)
+   if(m.position.y<.04&&blood&&i%5===0){
+    bloodStain(new V(m.position.x,0,m.position.z),new V(0,1,0),.15+Math.random()*.32,floor)
+    if(chunk){
+     const scrap=box(scene,m.position.x,.07,m.position.z,size,.13,size*1.35,0x65000a)
+     scrap.geometry=rockGeo;scrap.rotation.y=i;scrap.life=14;effects.push(scrap)
+    }
    }
    return m.position.y<.04||age>2
   }
@@ -2830,6 +2865,7 @@ function markImpact(hit){
 function trimScars(groups,parts){
  const keep=s=>!s.structure||!groups.has(s.structure)||parts.some(w=>
   ['x','y','z'].every((axis,i)=>Math.abs(s[i]-s[i+3]*.02-w.position[axis])<=w.scale[axis]/2+.005))
+ for(const m of [...effects])if(m.blood&&!keep(m.blood))remove(effects,m)
  const count=paintDots.length
  paintDots=paintDots.filter(keep)
  if(count!==paintDots.length)drawPaint()
