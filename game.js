@@ -265,6 +265,8 @@ function damageBot(b,amount,disableEjection=false,blastOrigin=null){
  }
  b.hp=Math.max(0,b.hp-amount)
  b.bar.scale.x=2*Math.max(0,b.hp)/b.maxHP
+ if(b.pilot&&amount>0&&!b.executed)impactSpray(b.position.clone().add(new V(0,.36,0)),true,b.hp===0)
+ if(b.heavy&&amount>0&&!b.shield)impactSpray(b.position,false,false)
  if(b.hp>0)return
  if(b.heavy&&!blastOrigin&&!disableEjection){enterReactor(b);return}
  if(b.heavy&&!b.frozen&&!disableEjection)ejectPilot(b)
@@ -272,7 +274,7 @@ function damageBot(b,amount,disableEjection=false,blastOrigin=null){
  remove(bots,b);kills++
  if(blastOrigin)blastWreck(b,blastOrigin)
  else if(b.heavy)detonate(b.position,true)
- else if(b.pilot){burst(b.position,red);sound(65,.32)}
+ else if(b.pilot){scatterSuit(b);sound(65,.32)}
  else launchWreck(b)
  if(!rig)charge=Math.min(100,charge+25)
  if(!mech)hp=Math.min(100,hp+9)
@@ -448,7 +450,7 @@ function tick(dt){
   continue
  }
  let a=p.clone();a.y+=mech?4.1:slide>0?.5:1
- if(a.distanceTo(o.position)<(mech?3.25:1.05)){if(mech)damageRig(o.damage||12);else hp-=o.damage||12;hurt=.32;o.life=0;sound(95,.2)}
+ if(a.distanceTo(o.position)<(mech?3.25:1.05)){if(mech)damageRig(o.damage||12);else{hp-=o.damage||12;impactSpray(p.clone().add(new V(0,1,0)),true,false)}hurt=.32;o.life=0;sound(95,.2)}
  for(let w of [...walls,...glass]){
  let d=o.position.clone().sub(w.position)
  if(['x','y','z'].every(k=>Math.abs(d[k])<w.scale[k]*.5+.12)){if(glass.includes(w))breakPane(w);o.life=0;break}
@@ -958,10 +960,11 @@ function pilotAI(b,dt){
 function pilotHint(){
  if(mech&&rig?.reactor)return 'REACTOR CRITICAL • E EXIT / E ×3 OVERLOAD'
  const origin=mech?rigCenter():cam.position
+ if(!mech&&!mount&&bots.some(b=>b.pilot&&canStrike(b,origin)))return '[F] EXECUTE PILOT'
  const cores=bots.filter(b=>b.reactor&&b.position.distanceTo(origin)<16)
  if(cores.length&&!mount){
   const ready=cores.find(b=>canStrike(b,origin)),core=ready||cores[0]
-  return (core.frozen?'FROZEN CORE':'REACTOR '+Math.ceil(core.reactor)+'s')+' • '+(ready?'[F] EXECUTE':'APPROACH AND FACE CORE')
+  return (core.frozen?'FROZEN CORE':'REACTOR '+Math.ceil(core.reactor)+'s')+' • '+(!mech?'TITAN REQUIRED TO EXECUTE':ready?'[F] EXECUTE TITAN':'APPROACH AND FACE CORE')
  }
  if(rig?.hatchOpen&&rig.openAmount===1&&nearRig())return '[E] CLIMB INSIDE    •    [Y] CLOSE HATCH'
  if(rig?.ram)return rig.ram.lift>0?'⚠ CORE CRITICAL • LAUNCHING PILOT':rig.ram.target?'RAMMING ENEMY WALKER':'CORE DETONATING'
@@ -2597,18 +2600,22 @@ function canStrike(b,origin){
  const d=b.position.clone().sub(origin)
  return d.length()<=(mech?10:b.heavy?7:3.5)&&d.normalize().dot(dir())>-.05&&openPath(origin,b.position)
 }
+function executable(b){
+ return mech?b.heavy&&!!b.reactor:!!b.pilot
+}
 function melee(){
  if(strike||mount||rig?.ram?.throwArm)return
  const origin=mech?rigCenter():cam.position.clone()
- const targets=bots.filter(b=>canStrike(b,origin)).sort((a,b)=>Number(!!b.reactor)-Number(!!a.reactor)||a.position.distanceTo(origin)-b.position.distanceTo(origin))
+ const targets=bots.filter(b=>(mech||!b.reactor)&&canStrike(b,origin)).sort((a,b)=>Number(executable(b))-Number(executable(a))||a.position.distanceTo(origin)-b.position.distanceTo(origin))
  const target=targets[0]
- if(target?.reactor){startFinisher(target,false);return}
+ if(target&&executable(target)){startFinisher(target,false);return}
  strike=.55;cd=.42;sound(150,.18)
  if(!target)return
  burst(target.position,amber);damageBot(target,mech?40:target.heavy?12:5);hit=.16
 }
 const finishes=['Hydraulic crush','Rotary barrage','Shield breaker','Arc overload','Twin slash','Core lance','Hammer drop','Phase strike','Reactor drain','Storm volley','Solar eruption']
 function startFinisher(enemy,reverse){
+ if(!reverse&&!executable(enemy))return
  leaveFreecam()
  const onFoot=!mech&&!reverse
  if(mech){poseDrivenRig();rig.visible=true}
@@ -2634,44 +2641,73 @@ function startFinisher(enemy,reverse){
  fire=false;gun.visible=false;taps=0;hook=null;keys={};v.set(0,0,0)
  advanceFinisher(0)
 }
-function comicImpact(f){
- const canvas=document.createElement('canvas')
- canvas.width=512;canvas.height=320
- const ctx=canvas.getContext('2d')
- ctx.translate(256,160);ctx.rotate(-.12)
- ctx.lineJoin='round';ctx.strokeStyle='#17132c';ctx.lineWidth=13
- ctx.beginPath()
- for(let i=0;i<32;i++){
-  const a=i*Math.PI/16,r=i%2?.67:1
-  ctx.lineTo(Math.cos(a)*235*r,Math.sin(a)*140*r)
+// Ballistic fragments and surface stains share the ordinary effects lifecycle.
+function scatterSuit(b){
+ b.updateMatrixWorld(true)
+ for(const part of [...b.children]){
+  if(!part.visible||part===b.bar||part===b.pack||part.scale.y<.16)continue
+  scene.attach(part);part.unit=null
+  const velocity=new V().randomDirection().multiplyScalar(3)
+  velocity.y=Math.abs(velocity.y)+1.6
+  const spin=Math.random()*11-5
+  let life=9
+  part.animate=dt=>{
+   life-=dt
+   velocity.y-=19*dt;part.position.addScaledVector(velocity,dt)
+   part.rotateX(spin*dt);part.rotateZ(velocity.x*dt)
+   if(part.position.y<.14){
+    part.position.y=.14
+    velocity.multiplyScalar(.48);velocity.y=Math.abs(velocity.y)
+   }
+   if(life<1)part.scale.multiplyScalar(Math.exp(-5*dt))
+   return life<=0
+  }
+  effects.push(part)
  }
- ctx.closePath();ctx.fillStyle='#ffcc27';ctx.shadowColor='#ea3761';ctx.shadowOffsetY=12
- ctx.fill();ctx.stroke();ctx.shadowOffsetY=0
- ctx.font='italic 1000 86px Arial Black, Arial';ctx.textAlign='center'
- const word=['BONK!','CLANG!','KAPOW!','DOINK!'][(f.id+1)%4]
- ctx.strokeText(word,0,31,376);ctx.fillStyle='#fffbea';ctx.fillText(word,0,31,376)
- const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace
- const pop=new T.Sprite(new T.SpriteMaterial({map,transparent:true,depthTest:false,depthWrite:false}))
- pop.renderOrder=1000
- scene.add(pop);f.pop=pop
- if(!ac)return
- const osc=ac.createOscillator(),volume=ac.createGain(),now=ac.currentTime+.06
- osc.type='triangle'
- for(const [delay,hz] of [[0,145],[.06,580],[.14,210],[.22,385],[.36,105]])
-  osc.frequency.linearRampToValueAtTime(hz,now+delay)
- volume.gain.setValueAtTime(0,now);volume.gain.linearRampToValueAtTime(.105,now+.025)
- volume.gain.exponentialRampToValueAtTime(.001,now+.36)
- osc.connect(volume).connect(ac.destination);osc.start(now);osc.stop(now+.37)
+}
+function impactSpray(at,blood,heavy){
+ const bits=[]
+ const count=heavy?38:8
+ for(let i=0;i<count;i++){
+  const chunk=heavy&&i%5===0
+  const size=(chunk?.11:.032)*(blood?1:2.4)*(.65+Math.random())
+  const tint=blood?(chunk?0x56000c:i%2?0xcb001c:0x8c0012):(chunk?0x26303d:i%2?0xff7217:0xffdb78)
+  const m=box(scene,...at.toArray(),size,size*(chunk?1.25:2.6),size,tint,!chunk)
+  if(blood)m.geometry=jointGeo
+  const vel=new V().randomDirection().multiplyScalar((blood?3.6:10)*(.4+Math.random()))
+  vel.y=Math.abs(vel.y)+1
+  let age=0
+  m.animate=dt=>{
+   age+=dt;vel.y-=20*dt;m.position.addScaledVector(vel,dt)
+   m.rotation.x+=dt*11;m.rotation.z+=dt*7
+   if(m.position.y<.04&&blood&&i%4===0){
+    const mark=new T.Mesh(paintGeo,inkSet('#72000d').stain)
+    mark.position.copy(m.position);mark.position.y=.029
+    mark.rotation.x=-Math.PI/2;mark.rotateZ(Math.random()*6)
+    mark.scale.setScalar(i===0&&heavy?.87:.12+Math.random()*.25)
+    mark.life=45;effects.push(mark);scene.add(mark)
+   }
+   return m.position.y<.04||age>2
+  }
+  effects.push(m);bits.push(m)
+ }
+ return bits
 }
 function advanceFinisher(dt){
  const f=finisher,{attacker:a,victim:b,id,d,side,from,to,camera}=f
  const t=f.t+=dt,step=(l,h)=>T.MathUtils.smoothstep(t,l,h)
  const prep=step(0,.42),impact=step(.42,.78),fall=step(.8,1.4)
  const ranged=[1,3,5,8,9,10].includes(id)
- const goal=to.clone().addScaledVector(d,f.onFoot?-2.65:ranged?-6:-4.3)
+ const goal=to.clone().addScaledVector(d,f.onFoot?-1.18:ranged?-6:-4.3)
  a.position.lerpVectors(from,goal,step(.07,.71))
  if(f.onFoot){
-  a.position.y+=Math.sin(Math.PI*step(0,1.35))*1.35
+  a.position.y-=.19*prep-.15*impact
+  if(!f.fist){
+   f.fist=new T.Group();scene.add(f.fist)
+   box(f.fist,0,-.02,.34,.22,.23,.72,0x283448)
+   box(f.fist,0,0,0,.26,.25,.29,0x141927)
+   for(let j=0;j<4;j++)box(f.fist,(j-1.5)*.065,.055,-.14,.058,.13,.088,0xb2b8ac)
+  }
   for(const limb of a.pose.limbs){limb.sleeve.rotation.x=-1.5*impact;limb.thigh.rotation.x=-.6*limb.side}
  }else{
   if(id===6||id===10)a.position.y+=Math.sin(Math.PI*step(0,.78))*(id===6?4:2)
@@ -2697,18 +2733,22 @@ function advanceFinisher(dt){
   }
  }
  if(t>.74&&!f.hit){
-  f.hit=true;comicImpact(f)
+  f.hit=true
+  if(f.onFoot){b.executed=true;b.bar.visible=false}
+  f.bits=impactSpray(to.clone().add(new V(0,f.onFoot?.78:.4,0)),f.onFoot,true)
+  sound(f.onFoot?85:52,.38)
   const punches=[.65,1.40,2.03,2.71,3.23,3.96,4.91,5.54]
   playClip('punch',punches[(id+1)%punches.length],.32,.9,.78)
-  f.flash=new T.PointLight(0xff8221,850,18);f.flash.position.copy(to);scene.add(f.flash)
+  f.flash=new T.PointLight(f.onFoot?0xff2635:0xff8221,f.onFoot?12:850,18);f.flash.position.copy(to);scene.add(f.flash)
  }
- if(f.pop){
-  const age=t-.74
-  f.pop.material.opacity=1-step(1.12,1.38)
-  b.rotation.z=.28*Math.sin(age*32)*Math.exp(-age*4)
+ if(f.bits)for(const m of [...f.bits])if(m.animate(dt)){
+  remove(effects,m);f.bits.splice(f.bits.indexOf(m),1)
  }
- if(f.flash)f.flash.intensity=850*(1-fall)
- b.rotation.x=-fall*.77;b.position.copy(to).addScaledVector(d,fall*2);b.position.y+=Math.sin(Math.PI*step(.74,1.24))*1.25-fall*1.45
+ if(f.flash)f.flash.intensity=(f.onFoot?12:850)*(1-fall)
+ b.rotation.x=-fall*(f.onFoot?1.48:.91)
+ b.rotation.z=.18*Math.sin(fall*Math.PI)
+ b.position.copy(to).addScaledVector(d,fall*(f.onFoot?1:2))
+ b.position.y-=fall*(f.onFoot?.72:1.45)
  // Track the player's eyes through the lunge or the receiving Titan's fall.
  const eye=f.actor.position.clone(),other=f.reverse?a:b
  const kick=Math.sin(Math.PI*step(.74,1.04))
@@ -2723,25 +2763,25 @@ function advanceFinisher(dt){
  aimPoint.y+=.45
  camera.lookAt(aimPoint)
  camera.rotateZ((f.reverse?-.15:.055)*kick)
- if(f.pop){
-  const dist=eye.distanceTo(aimPoint)
-  const size=dist*.48*step(.74,.83)
-  f.pop.scale.set(size,size*.625,1)
-  f.pop.position.set(.29*dist,.48*dist,-dist).applyQuaternion(camera.quaternion).add(eye)
+ if(f.fist){
+  const reach=step(.53,.74)-step(.79,1.16)
+  f.fist.position.set(.42-.39*reach,-.34+.31*reach,-.34-.62*reach).applyQuaternion(camera.quaternion).add(eye)
+  f.fist.quaternion.copy(camera.quaternion)
+  f.fist.rotateY(.5*reach)
  }
  if(t<1.42)return
  for(const m of f.beams||[])scene.remove(m)
- if(f.pop){scene.remove(f.pop);f.pop.material.map.dispose();f.pop.material.dispose()}
+ if(f.fist)scene.remove(f.fist)
  if(f.flash)scene.remove(f.flash)
  for(const part of f.hidden)part.visible=true
  a.position.copy(from);a.rotation.copy(f.r0)
  b.position.copy(to);b.rotation.copy(f.r1)
- if(f.onFoot)scene.remove(a)
+ if(f.onFoot){scene.remove(a);b.position.addScaledVector(d,1)}
  else for(const {arm} of a.limbs){arm.rotation.set(0,0,0);arm.position.z=0}
  finisher=null;gun.visible=true
  if(f.reverse)loseRig()
  else{
-  damageBot(b,0,true)
+  damageBot(b,b.hp,true)
   if(mech)rig.visible=chase
  }
  notice=f.reverse?'MECH LOST':(f.onFoot?'PILOT FINISHER':finishes[id].toUpperCase())+' • EXECUTION'
