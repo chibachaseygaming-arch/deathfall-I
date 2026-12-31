@@ -728,7 +728,14 @@ function board(){
  const facing=Math.atan2(-offset.x,-offset.z)
  const pickup=makePilotArm(base,facing,Math.hypot(offset.x,offset.z))
  chase=outside=false
- pickup.rider.visible=false
+ pickup.rider.pose.head.visible=false
+ for(const {shin,wrist,side} of pickup.rider.pose.limbs){
+  box(shin,0,-.03,.108,.164,.152,.055,steel)
+  box(shin,0,-.02,.14,.095,.017,.012,ice,true)
+  box(wrist,0,-.15,.085,.135,.115,.026,steel)
+  box(wrist,0,-.13,.103,.09,.017,.01,ice,true)
+  for(let i=0;i<4;i++)box(wrist,side*(i-1.5)*.034,-.386,.025,.032,.106,.058,bezel).rotation.x=-.45
+ }
  boarding={elapsed:0,pickup,sealed:false,startView:cam.quaternion.clone(),startEye:cam.position.clone()}
  rig.rotation.y=facing+Math.PI
  rig.limbs[0].arm.visible=false
@@ -1845,6 +1852,7 @@ function embark(dt){
   cam.position.copy(p).addScaledVector(new V(-Math.sin(yaw),0,-Math.cos(yaw)),.7*(1-sit));cam.position.y+=5.15+1.95*sit
   cam.rotation.set(-.16*(1-sit),yaw,.025*Math.sin(Math.PI*sit),'YXZ')
   gun.visible=true
+  if(t>=3.58&&!entry.gripped){entry.gripped=true;sound(186,.085)}
   if(t>=3.82){
    boarding=null;keys={};gun.visible=true;ground=true
    sound(335,.13);notice=kit().name.toUpperCase()+' • SYSTEMS ONLINE';noticeTime=1
@@ -1974,14 +1982,17 @@ function buildStick(side){
  hand.position.y=.335
  // Padded palm, four fingers curling around the shaft, and a thumb on the switch.
  shape(hand,side*.054,0,.062,.1,.131,.079,cloth)
- const index=new T.Group();hand.add(index)
+ const fingers=[]
  for(let i=0;i<4;i++){
-  const finger=i===0?index:hand,y=.078-i*.052
+  const finger=new T.Group(),y=.078-i*.052
+  finger.position.set(side*.105,y,.05)
+  hand.add(finger);fingers.push(finger)
   const x=side*(.053-i*.004)
   shape(finger,x,y,.082,.077,.031,.063,rubber)
   shape(finger,x,y,.124,.048,.024,.027,plate)
   shape(finger,side*.102,y,.024,.042,.029,.082,cloth)
   shape(finger,side*.052,y,-.046,.076,.027,.034,rubber)
+  for(const part of finger.children)part.position.sub(finger.position)
  }
  const thumb=new T.Group();hand.add(thumb)
  thumb.position.set(-side*.018,.006,.107)
@@ -1996,7 +2007,7 @@ function buildStick(side){
  box(arm,0,-.216,.078,.145,.154,.054,trim)
  box(arm,0,-.18,.108,.105,.018,.01,ice,true)
  for(let i=0;i<3;i++)box(arm,0,-.216-i*.023,.108,.092,.009,.01,steel)
- pilotSticks.push({root,stick,hand,thumb,index,side,trigger})
+ pilotSticks.push({root,stick,hand,thumb,fingers,arm,side,trigger})
 }
 buildStick(-1);buildStick(1)
 let lastShot=-10,walkCycle=0
@@ -2004,19 +2015,29 @@ function animateSticks(aspect,entry,sway){
  const forward=T.MathUtils.clamp((-v.x*Math.sin(yaw)-v.z*Math.cos(yaw))/8,-1,1)
  const strafe=T.MathUtils.clamp((v.x*Math.cos(yaw)-v.z*Math.sin(yaw))/8,-1,1)
  const kick=Math.exp(-15*Math.max(0,time-lastShot))
- const grip=T.MathUtils.smoothstep(entry,1.08,1.72)
- for(const {root,stick,hand,thumb,index,side,trigger} of pilotSticks){
+ for(const {root,stick,hand,thumb,fingers,arm,side,trigger} of pilotSticks){
+  const phase=entry-(side===1?.045:0)
+  const reach=T.MathUtils.smoothstep(phase,.87,1.32)
+  const grip=T.MathUtils.smoothstep(phase,1.18,1.53)
+  const open=1-grip
   const step=side*Math.sin(walkCycle)*sway
   const recoil=kick*(side===1?1:.62)
-  root.position.set(side*aspect*.505,-.82+.012*step,-1.11)
+  const seated=T.MathUtils.smoothstep(entry,1.46,1.62)
+  root.position.set(side*Math.min(1.06,aspect*(.34+.1*seated)),-.68-.105*seated+.012*step,-1.14)
   root.scale.x=Math.min(1,aspect/1.55)
   stick.rotation.x=-.13*forward+.068*step+.21*recoil
   stick.rotation.z=-.115*strafe-side*.045+side*.025*recoil
-  hand.position.y=.335-(1-grip)*.48
-  hand.position.z=(1-grip)*.16
-  index.position.y=-.015*recoil
-  thumb.rotation.x=-.23*recoil
-  thumb.rotation.z=-side*.13*recoil
+  hand.position.set(side*(.125*open-.38*(1-reach)),.335-.105*(1-reach)+.06*Math.sin(reach*Math.PI),.15*(1-reach)+.035*open)
+  hand.rotation.z=-side*.32*(1-reach)
+  arm.rotation.x=-.55-.25*open
+  for(let i=0;i<4;i++){
+   const finger=fingers[i]
+   finger.rotation.y=side*1.06*(1-T.MathUtils.smoothstep(phase,1.19+i*.026,1.46+i*.026))
+   finger.rotation.x=(i-1.5)*.12*open
+   finger.position.y=.078-i*.052-(i===0?.015*recoil:0)
+  }
+  thumb.rotation.x=-.23*recoil+.46*open
+  thumb.rotation.z=-side*(.13*recoil+.46*open)
   trigger.position.z=.088-.014*recoil
  }
 }
@@ -2157,6 +2178,11 @@ function poseTransfer(a,t){
  cam.position.copy(a.arm.localToWorld(eye))
  yaw=a.facing-Math.PI*turn
  pitch=-.16-.96*ease(.25,.79)+1.12*ease(.86,1.91)-.44*ease(1.94,2.34)+.67*ease(2.42,3.02)
+ if(boarding){
+  const glance=ease(.15,.65)*(1-ease(2.13,2.74))
+  pitch=T.MathUtils.lerp(pitch,-1.14+.06*Math.sin(t*4),glance)
+  cam.position.addScaledVector(new V(-Math.sin(yaw),0,-Math.cos(yaw)),.31*glance)
+ }
  cam.rotation.set(pitch,yaw,.04*Math.sin(turn*Math.PI),'YXZ')
  if(boarding){
   const blend=T.MathUtils.smoothstep(boarding.elapsed,0,.42)
@@ -2272,11 +2298,21 @@ function poseRider(a,eye,lift,down,turn){
  torso.rotation.x=-.15*seat+.13*hang
  head.rotation.x=.24*hang
  for(const {thigh,shin,sleeve,wrist,side} of limbs){
+  const ride=boarding&&!a.throwing
   thigh.rotation.x=-1.52*seat-(.51+side*.28)*hang
   shin.rotation.x=1.54*seat+.96*hang
   sleeve.rotation.x=-.43*seat-.58*hang
   sleeve.rotation.z=side*(.12+.46*hang)
   wrist.rotation.x=-.23-.82*seat-.64*hang
+  if(ride){
+   const swing=Math.sin(boarding.elapsed*5+side)*hang
+   thigh.rotation.x-=1.07*hang+.13*swing
+   thigh.rotation.z=side*(.14*hang+.24*seat)
+   shin.rotation.x-=.14*hang
+   sleeve.rotation.x=-.51-.35*hang-.28*seat+.15*swing
+   sleeve.rotation.z=side*(.13+.16*hang)
+   wrist.rotation.x=-.63-.35*seat-.25*hang
+  }
  }
 }
 
