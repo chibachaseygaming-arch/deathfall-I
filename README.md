@@ -14,3 +14,4 @@ Use WASD to move, M to call your Titan and E to interact. In Sandbox, press 2 to
 - Hold right mouse to grapple, steer with A or D, then release to carry your speed into a slide.
 - Aim at clear ground within 110 metres and press M to drop your Titan. A direct landing damages enemies.
 - Inside a Titan, hold right mouse to catch incoming rounds from the front. Aim and release to fire back. Paint Mode keeps its eraser.
+- Active enemy Titans catch up to eight frontal shots in an orange shield. Flank them, dodge when the targeting line appears, or catch their volley with your own field. They need five seconds to recharge.

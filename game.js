@@ -132,7 +132,7 @@ function returnVolley(){
   const a=i*2.4
   line(cam.localToWorld(new V(Math.cos(a)*1.7,Math.sin(a)*1.1,-2)),end,ice,.085)
  }
- if(hit?.object.unit)damageBot(hit.object.unit,count*18)
+ if(hit?.object.unit&&!catchEnemyShots(hit.object.unit,cam.position,count,18))damageBot(hit.object.unit,count*18)
  else if(hit?.object.built)fracture(hit.object.built,end,3)
  else if(hit&&glass.includes(hit.object))breakPane(hit.object)
  burst(end,ice);gunshot(.58,.48)
@@ -246,7 +246,7 @@ onkeydown=e=>{
  }
  if(sandbox&&e.code==='KeyG'){
   sandboxFrozen=!sandboxFrozen
-  for(const b of bots)b.frozen=sandboxFrozen
+  for(const b of bots){b.frozen=sandboxFrozen;if(b.frozen)cancelCounter(b)}
   sound(sandboxFrozen?280:610)
   return
  }
@@ -334,6 +334,7 @@ function shoot(){
    ember(muzzle,new V(0,.4,0),.29,.085)
   }
  }else for(let g of gun.children)line(g.localToWorld(new V(0,0,-.5)),at,mech?k.color:ice,mech?Math.min(.18,k.interval*.24):.018)
+ if(a?.object.unit&&catchEnemyShots(a.object.unit,cam.position,1,mech?k.damage:1))return
  if(a&&glass.includes(a.object))breakPane(a.object)
  if(a&&(a.object===floor||walls.includes(a.object))&&!(mech&&a.object.built))markImpact(a)
  for(let b of [...bots]){
@@ -817,7 +818,7 @@ function escort(dt){
   line(muzzle,block.point,gold,.07)
   if(glass.includes(block.object))breakPane(block.object)
  }else{
-  line(muzzle,target.position,kit().color,.07);damageBot(target,Math.max(1,Math.round(kit().damage*.38)))
+  line(muzzle,target.position,kit().color,.07);if(!catchEnemyShots(target,muzzle,1,kit().damage,true))damageBot(target,Math.max(1,Math.round(kit().damage*.38)))
  }
  gunshot(.8,.25)
 }
@@ -843,10 +844,70 @@ function armHeavy(b,i){
  b.core=box(b,0,.1,.75,.4,.35,.1,red,true);b.core.unit=b
  styleChassis(b,sandbox?(enemyStyle++%11):[2,4,7,6,3,5,1,8,9,10][(mission()+i*3)%10],true)
 }
+const counterRing=new T.RingGeometry(.94,1,48)
+const counterFace=new T.CircleGeometry(1,48)
+const counterGlow=new T.MeshBasicMaterial({color:0xff6526,transparent:true,opacity:.23,side:T.DoubleSide,depthWrite:false})
+const counterEdge=new T.MeshBasicMaterial({color:0xffa32c,side:T.DoubleSide})
+function cancelCounter(b){
+ if(!b.counter)return
+ b.remove(b.counter);b.counter=null;b.counterReady=time+5
+ b.timer=1.9
+}
+function catchEnemyShots(b,source,count,power,auto=false){
+ if(!b.heavy||b.reactor||b.frozen||paintMode||b===mount||b.stun>time||b.counterReady>time)return false
+ const toward=source.clone().sub(b.position);toward.y=0
+ const front=new V(Math.sin(b.rotation.y),0,Math.cos(b.rotation.y))
+ if(toward.normalize().dot(front)<.55)return false
+ if(!b.counter){
+  const field=new T.Group()
+  field.position.set(0,0,1.49)
+  field.add(new T.Mesh(counterFace,counterGlow),new T.Mesh(counterRing,counterEdge))
+  field.scale.set(1.54,1.65,1)
+  field.rounds=[];field.remaining=1.55;field.auto=auto
+  b.add(field);b.counter=field;b.lock=null
+  sound(310,.24)
+ }
+ const field=b.counter
+ if(field.aim||field.rounds.length>=8)return false
+ if(!auto)field.auto=false
+ for(let i=0;i<count&&field.rounds.length<8;i++){
+  const orb=box(field,0,0,.08,.07,.075,.12,0xffec83,true)
+  orb.geometry=jointGeo;orb.power=Math.min(16,Math.max(5,power))
+  field.rounds.push(orb)
+ }
+ if(field.rounds.length===8)field.remaining=Math.min(field.remaining,.4)
+ sound(480+field.rounds.length*40,.08)
+ return true
+}
+function updateCounter(b,dt,pilot,ally){
+ const f=b.counter
+ f.remaining-=dt
+ f.rounds.forEach((orb,i)=>{
+  const a=time*4+i*2*Math.PI/f.rounds.length
+  orb.position.set(.76*Math.cos(a),.76*Math.sin(a),.08)
+ })
+ if(f.remaining>.4)return
+ if(!f.aim){
+  f.aim=(f.auto&&ally?ally:pilot).clone()
+  f.children[0].visible=false;sound(920,.16)
+ }
+ const start=f.getWorldPosition(new V())
+ line(start,f.aim,0xff4510,.045).life=.016
+ if(f.remaining>0)return
+ for(const orb of f.rounds){
+  const from=orb.getWorldPosition(new V())
+  const shot=box(scene,...from.toArray(),.21,.21,.82,0xffae21,true)
+  shot.lookAt(f.aim);shot.vel=f.aim.clone().sub(from).normalize().multiplyScalar(38)
+  shot.bolt=shot.titanShell=shot.returned=true;shot.life=4;shot.damage=orb.power
+  effects.push(shot)
+ }
+ gunshot(.83,.32);cancelCounter(b)
+}
 function heavyAI(b,dt){
  const q=b.position
  const pilot=p.clone();pilot.y+=mech?4.85:slide>0?.65:1.1
  const ally=rig&&!rig.drop&&!mech?rig.position:null
+ if(b.counter){updateCounter(b,dt,pilot,ally);return}
  function clear(point){
   const delta=point.clone().sub(q),range=delta.length()
   ray.set(q,delta.normalize())
@@ -1036,6 +1097,10 @@ function pilotHint(){
  if(mech&&rig?.reactor)return 'REACTOR CRITICAL • E EXIT / E ×3 OVERLOAD'
  const origin=mech?rigCenter():cam.position
  if(!mech&&!mount&&bots.some(b=>b.pilot&&canStrike(b,origin)))return '[F] EXECUTE PILOT'
+ const threat=bots.find(b=>b.counter?.aim&&!b.counter.auto)
+ if(threat)return 'RETURN FIRE • DODGE NOW'
+ const guard=bots.find(b=>b.counter&&!b.counter.auto)
+ if(guard)return 'ENEMY SHIELD • '+guard.counter.rounds.length+'/8 CAUGHT • FLANK OR HOLD FIRE'
  const cores=bots.filter(b=>b.reactor&&b.position.distanceTo(origin)<16)
  if(cores.length&&!mount){
   const ready=cores.find(b=>canStrike(b,origin)),core=ready||cores[0]
@@ -1223,7 +1288,7 @@ function activateKit(){
  const ordered=[...bots].sort((a,b)=>a.position.distanceTo(origin)-b.position.distanceTo(origin))
  for(const [i,b] of ordered.entries()){
   const delta=b.position.clone().sub(origin),dist=delta.length()
-  if(selected===3&&dist<=28){b.stun=time+5;b.lock=null;burst(b.position,color)}
+  if(selected===3&&dist<=28){cancelCounter(b);b.stun=time+5;b.lock=null;burst(b.position,color)}
   if(selected===5&&delta.dot(axis)>0&&delta.cross(axis).length()<2.5)damageBot(b,45)
   if(selected===6&&dist<16)damageBot(b,30)
   if(selected===9&&i<5){line(origin.clone().add(new V(0,-.3,0)),b.position,color,.12).life=.35;damageBot(b,22)}
@@ -2635,6 +2700,7 @@ function burnReactor(b,dt){
  if(Math.random()<.55)ember(at.clone().add(new V(0,1,0)),new V(.55,2.2,.25),.55+heat*.5,1.3,true)
 }
 function enterReactor(b){
+ cancelCounter(b)
  b.nextEmber=0;b.reactor=burnSeconds;b.lock=null
  if(b===rig){boost=slide=0;fire=false}
  else{
@@ -3004,6 +3070,7 @@ function paintTargets(){
  return [floor,...walls,...bots.flatMap(b=>b.heavy?b.hitParts:[])]
 }
 function preparePainter(b){
+ cancelCounter(b)
  b.badge.visible=paintMode
  b.lock=null;b.timer=1.8
  b.paintDelay=.25+Math.random()*.55
