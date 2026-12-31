@@ -789,11 +789,22 @@ function clearChute(){
 function coastJet(dt){
  const c=chute,q=airframe.position
  c.age+=dt
- const speed=c.speed*Math.max(0,1-c.age/3.2)
+ const speed=c.landed?0:c.speed*Math.max(0,1-c.age/3.2)
  q.addScaledVector(c.direction,speed*dt)
  q.x=T.MathUtils.clamp(q.x,-994,994);q.z=T.MathUtils.clamp(q.z,-994,994)
- for(const w of walls)if(Math.abs(q.x-w.position.x)<w.scale.x/2+3&&Math.abs(q.z-w.position.z)<w.scale.z/2+3)q.y=Math.max(q.y,w.position.y+w.scale.y/2+3)
- airframe.rotation.set(c.pitch*Math.exp(-3*c.age),c.yaw,c.bank*Math.exp(-3*c.age),'YXZ')
+ let deck=.55
+ for(const w of walls)if(Math.abs(q.x-w.position.x)<w.scale.x/2+3&&Math.abs(q.z-w.position.z)<w.scale.z/2+3)deck=Math.max(deck,w.position.y+w.scale.y/2+.55)
+ // Ease into a descent while the engines spool down. Captured jets stay put during transfer.
+ let nose=c.pitch*Math.exp(-3*c.age)
+ if(c.glide){
+  const sink=Math.min(8,1.05*c.age)
+  q.y=Math.max(deck,q.y-sink*dt)
+  c.landed=q.y<=deck
+  const flare=T.MathUtils.smoothstep(q.y-deck,0,2)
+  nose=(nose-.21*T.MathUtils.smoothstep(c.age,0,3.2))*flare
+  for(const plume of airframe.plumes)plume.visible=c.age<1.2&&!c.landed
+ }
+ airframe.rotation.set(nose,c.yaw,c.bank*Math.exp(-3*c.age),'YXZ')
  canopy.position.copy(p);canopy.rotation.y=yaw
  canopy.scale.setScalar(.1+.9*T.MathUtils.smoothstep(c.age,0,.38))
  risers.visible=!c.returning
@@ -825,7 +836,8 @@ function launchJet(reboarding=false){
 function leaveJet(){
  flightDeck.visible=false;$('hud').classList.remove('flying')
  const direction=new V(-Math.sin(yaw),0,-Math.cos(yaw))
- chute={direction,yaw,pitch,bank:jet.bank,ready:jet.ready,speed:Math.max(24,jet.speed),age:0}
+ chute={glide:true,direction,yaw,pitch,bank:jet.bank,ready:jet.ready,speed:Math.max(24,jet.speed),age:0}
+ for(const plume of airframe.plumes)plume.visible=true
  canopy??=buildChute();canopy.visible=true;airframe.visible=true
  jet=null;gun.visible=true;fire=false
  ground=false;remount=1;carry=false;jumps=1;grappleGrace=0
