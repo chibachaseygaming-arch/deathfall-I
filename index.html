@@ -1,4 +1,4 @@
-<!doctype html><meta charset=utf-8><title>RIFT // DRIVE</title>
+<!doctype html><meta charset=utf-8><title>DEATHFALL // FRONTLINE</title>
 <style>
 body{margin:0;background:#161528;color:#fff9ec;overflow:hidden;font: bold clamp(12px,1.1vw,18px) Consolas,monospace;letter-spacing:.07em}
 canvas{display:block}#menu{position:fixed;inset:0;background:linear-gradient(90deg,#0c0d20fa,#101029bb 35%,transparent 76%);display:flex;flex-direction:column;justify-content:center;align-items:start;padding-left:7vw}
@@ -30,16 +30,31 @@ select{background:#191c32;color:#fff;border:1px solid #8c94ad;padding:9px;font:b
 #hud.seated #left,#hud.seated #right,#hud.seated #meter{display:none}
 #hud.seated #top{top:10%}#hud.seated #task{top:14%;font-size:clamp(10px,1vw,15px)}#hud.seated #hint{top:66%}
 #hud.entering>div{visibility:hidden}
+
+#radar{position:absolute;top:4%;left:2%;width:min(15vw,165px);height:auto}
+#gear{position:absolute;bottom:14%;right:4%;background:#061321df;padding:7px 12px;border-right:3px solid #69f5fa;color:#97fcff}
+#hud.entering #radar,#hud.seated #radar{display:none}
+#hud.seated #gear{bottom:22%;right:6%}
+#radio{position:absolute;top:25%;left:50%;transform:translateX(-50%);letter-spacing:.12em;color:#fff;background:#061523dc;border-bottom:2px solid #7afaff;padding:10px 18px;text-align:center}
+#radio:empty{display:none}
+#menu h1{font-weight:400;letter-spacing:.025em;line-height:.92;font-size:min(10vw,15vh);margin:2.3vh 0}
+#menu{background:linear-gradient(95deg,#06121dfc 0%,#091624e8 30%,#08132444 64%,transparent 85%);padding-left:5vw}
+#menu p{font-size:clamp(11px,1vw,15px);line-height:1.55;max-width:min(670px,80vw)}
+#menu #status{color:#80faff;letter-spacing:.13em}
+#menu select{border:1px solid #526577;background:#0e202f}
+#menu #start{background:#e0ff50}
+#menu #dev{background:#163446}
 </style>
-<div id=seal></div><div id=hud hidden><div id=meter><strong id=speed>0</strong> KM/H<i id=gauge></i></div><div id=task></div><div id=top></div><div id=cross>+</div><div id=hint></div><div id=left></div><div id=right></div></div>
-<div id=menu><b id=status>01 / ROOFTOP SURVIVAL</b><h1>RIFT<br><em>DRIVE</em></h1>
+<div id=seal></div><div id=hud hidden><canvas id=radar width=280 height=280></canvas><div id=gear></div><div id=radio></div><div id=meter><strong id=speed>0</strong> KM/H<i id=gauge></i></div><div id=task></div><div id=top></div><div id=cross>+</div><div id=hint></div><div id=left></div><div id=right></div></div>
+<div id=menu><b id=status>01 / ROOFTOP SURVIVAL</b><h1>DEATH<br><em>FALL</em></h1>
 <div id=campaign><select aria-label="Mega mission" id=mega></select><select aria-label="Level" id=level></select></div><div id=hangar><select aria-label="Mech loadout" id=loadout></select> <b id=spec></b></div><p id=brief>Dodge red cannon lasers. Survive three waves.<br>Call your mech, press E to open, then E to enter.<br>On foot, your mech follows you and fires automatically.<br>Enemy pilots can steal your battery. Press <b>Q</b> to repel them.</p>
 <div id=actions><button id=start>DEPLOY &nbsp; ↗</button><button id=dev>Sandbox</button><button id=home hidden>MAIN MENU</button></div>
 
-<p><b>WASD</b> Move &nbsp; <b>SPACE</b> Jump twice / kick off walls<br>
-<b>SHIFT</b> Slide / mech dash &nbsp; <b>RMB</b> Hold to grapple<br>
-<b>LMB</b> Fire &nbsp; <b>R</b> Reload &nbsp; <b>M</b> Drop mech at aim &nbsp; <b>F</b> Melee / execute &nbsp; <b>E</b> Open / enter / exit &nbsp; <b>P</b> Mech view &nbsp; <b>ESC</b> Pause<br>
-<b>E × 3</b> Launch • Hold <b>SHIFT + SPACE</b> to chain slide hops<br>Aim at a walker and hold <b>RMB</b> to mount. Hold <b>E</b> to steal its battery.<br>In your mech, hold <b>RMB</b> to catch rounds and release to fire back.<br>Return to your mech to repair up to <b>120 armor</b>.</p></div>
+<p><b>PILOT</b> &nbsp; WASD move · Space jump / wall kick · Shift slide · RMB grapple<br>
+<b>U</b> switch weapon · <b>J</b> focus · <b>C</b> surge · <b>R</b> reload · <b>M</b> drop Titan<br>
+<b>TITAN</b> &nbsp; RMB catch &amp; return · C ability · R core · Q repel · Shift dash<br>
+<b>E</b> hatch / board / exit · E ×3 launch · P camera · O boarding view<br>
+<b>LMB</b> shoot · <b>F</b> melee / execute · Esc pause</p></div>
 <script src=three.js></script><script src=combat-audio.js></script><script src=game.js></script>
 
 

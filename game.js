@@ -39,7 +39,7 @@ function panes(){
  }}
 const gun=new T.Group();cam.add(gun)
 function weapon(big){
- gun.clear()
+ gun.clear();gun.rotation.set(0,0,0)
  for(let s of big?[-1,1]:[1]){
  let g=new T.Group();gun.add(g);g.position.set(s*.32,-.29,-.53)
  box(g,0,0,0,.17,.19,.65,ink)
@@ -51,6 +51,7 @@ function weapon(big){
  box(g,0,0,-.49,.13,.13,.035,ice,true)
  box(g,0,-.018,.33,.12,.075,.01,blue)
  box(g,0,-.018,.34,.085,.016,.01,ice,true)
+ if(!big)detailRifle(g)
  if(big){
   g.clear()
   const barrel=makeWeapon(g,selected,s,kit().color)
@@ -115,7 +116,12 @@ function spawn(){
  }
  b.maxHP=b.hp
  b.bar=box(b,0,1.84,0,2,.09,.1,red,true);if(heavy)armorWalker(b)
- }}
+ }
+ if(!sandbox)for(let i=0;i<(stage()>4?3:2);i++){
+  ejectPilot({position:bots[0].position.clone().add(new V(i%2?-6:6,0,3+i*3)),phase:i})
+  const unit=bots.at(-1);unit.vy=3;unit.wait=1.5+i*.5
+ }
+}
 let mount=null,cell=false,pull=0,remount=0,notice='',noticeTime=0
 let grappleGrace=0,carry=false,hopCount=0,jumpBuffer=0,launchTime=0,taps=0,tapRemaining=0
 let wallGrace=0,kickNormal=null,kickTime=0,catching=false,storedShots=0,fieldPower=1
@@ -150,6 +156,7 @@ function updateField(dt){
  if(!fieldPower)returnVolley()
 }
 function reset(){
+ resetFront()
  stopField();fieldPower=1;wallGrace=kickTime=0;kickNormal=null
  leaveFreecam()
  finisher=null;strike=0;setPaintMode(false);nextBall=0;loadScars()
@@ -172,7 +179,7 @@ function reset(){
  for(let a of [glass,bots,effects])while(a.length)remove(a,a[0])
  panes();weapon(false);p=sandbox?new V():sectorOrigin.clone().add(new V(0,0,60));v=new V();keys={};hp=100;ammo=32
  yaw=pitch=charge=mech=wave=kills=reload=cd=slide=dash=jumps=time=delay=hurt=hit=0
- charge=100;ground=true;normal=hook=null;fire=end=false;if(!sandbox)spawn()
+ charge=100;ground=true;normal=hook=null;fire=end=false;if(!sandbox){spawn();deploySquad()}
  if(!sandbox)brief()
  else $("brief").textContent="Sandbox • 1–3 Spawn • G Freeze/unfreeze • 0 Clear"
 }
@@ -254,6 +261,17 @@ onkeydown=e=>{
  keys[e.code]=true
  if(sandbox&&/^Digit[0123]$/.test(e.code)){sandboxTarget(Number(e.code.slice(-1)));return}
  if(mech&&rig.reactor&&e.code!=='KeyE'&&e.code!=='KeyP')return
+ if(e.code==='KeyO'){firstBoard=!firstBoard;notice=firstBoard?'BOARDING • FIRST PERSON':'BOARDING • EXTERIOR';noticeTime=2;return}
+ if(!mount&&!mech&&e.code==='KeyU'&&!reload){
+  mags[rail?1:0]=ammo;rail=!rail;ammo=mags[rail?1:0];weapon(false);cd=.24;sound(420);return
+ }
+ if(!mount&&!mech&&e.code==='KeyC'&&surgeReady<=time){
+  surgeEnd=time+3.2;surgeReady=time+(sandbox?3.2:13)
+  hp=Math.min(100,hp+20);sound(580,.4);return
+ }
+ if(mech&&e.code==='KeyR'&&core>=100&&!paintMode&&!mount){
+  core=0;coreEnd=time+6;rig.shield=50;sound(740,.7);return
+ }
  if(e.code==='KeyP'&&mech){chase=!chase;sound(310,.09);return}
  if(e.code==='KeyC'&&mech&&abilityCD<=0)activateKit()
  if(e.code==='KeyQ'&&rig&&!rig.drop&&pulse<=0)repel()
@@ -275,11 +293,18 @@ onkeydown=e=>{
  }
  if(e.code.startsWith('Shift')&&dash<=0&&(ground||mech)){
  dash=mech?2:.95;slide=mech?(sandbox?.58:.23):.58
- if(mech||(!carry&&Math.hypot(v.x,v.z)<26)){const speed=mech&&sandbox?44:26;v.x=-Math.sin(yaw)*speed;v.z=-Math.cos(yaw)*speed}
+ if(mech){
+  const thrust=new V(+!!keys.KeyD-!!keys.KeyA,0,+!!keys.KeyS-!!keys.KeyW)
+  if(!thrust.lengthSq())thrust.z=-1
+  thrust.applyAxisAngle(new V(0,1,0),yaw).setLength(sandbox?44:29)
+  v.x=thrust.x;v.z=thrust.z
+ }else if(!carry&&Math.hypot(v.x,v.z)<26){
+  v.x=-Math.sin(yaw)*26;v.z=-Math.cos(yaw)*26
+ }
  if(!mech)carry=true
  sound(180)
  }
- if(e.code==='KeyR'&&!sandbox&&!mech&&ammo<32&&!reload)reload=1.1
+ if(e.code==='KeyR'&&!sandbox&&!mech&&ammo<(rail?6:32)&&!reload)reload=1.1
  if(e.code==='KeyM')callRig()
  if(e.code==='KeyF')melee()
  if(e.code==='KeyE'){if(mech)tapEject();else board()}
@@ -320,9 +345,9 @@ function damageBot(b,amount,disableEjection=false,blastOrigin=null){
  if(!mech)hp=Math.min(100,hp+9)
 }
 function shoot(){
- if(mech)lastShot=time
+ lastShot=time
  const k=kit(),powered=mech&&boost>0
- cd=mech?k.interval*(powered&&selected===1?.44:1):.085;gunshot(mech?.78:1,mech?.48:.38,cd)
+ cd=mech?k.interval*(powered&&selected===1?.44:1)*(coreEnd>time?.62:1):rail?.62:.085;gunshot(mech?.78:rail?.52:1,mech?.48:.38,cd)
  if(!sandbox&&!mech&&!--ammo)reload=1.1
  let a=aim(fireTargets())
  let at=a?.point||cam.position.clone().addScaledVector(dir(),90)
@@ -334,15 +359,22 @@ function shoot(){
    ember(muzzle,new V(0,.4,0),.29,.085)
   }
  }else for(let g of gun.children)line(g.localToWorld(new V(0,0,-.5)),at,mech?k.color:ice,mech?Math.min(.18,k.interval*.24):.018)
- if(a?.object.unit&&catchEnemyShots(a.object.unit,cam.position,1,mech?k.damage:1))return
+ if(a?.object.unit&&catchEnemyShots(a.object.unit,cam.position,1,mech?k.damage:rail?12:1))return
+ if(!mech){
+  const flash=box(scene,...gun.children[0].localToWorld(new V(0,0,rail?-.88:-.55)).toArray(),.115,.095,.16,rail?0xff8f28:0xffdd77,true)
+  flash.geometry=jointGeo;flash.quaternion.copy(cam.quaternion);flash.life=.048;effects.push(flash)
+ }
+ if(!mech&&rail)line(cam.localToWorld(new V(.28,-.18,-.75)),at,0xffb13b,.075)
  if(a&&glass.includes(a.object))breakPane(a.object)
  if(a&&(a.object===floor||walls.includes(a.object))&&!(mech&&a.object.built))markImpact(a)
  for(let b of [...bots]){
  if(a?.object.unit!==b&&!(mech&&b.position.distanceTo(at)<k.radius))continue
  hit=.13
- let damage=mech?k.damage:1
+ let damage=mech?k.damage:rail?(b.heavy?22:9):1
  if(mech&&selected===4)damage+=Math.max(0,9-Math.floor(cam.position.distanceTo(at)/2))
  if(powered&&selected===8)hp=Math.min(400,hp+3)
+ if(mech&&coreEnd>time){damage*=2;burst(b.position,0xffc941)}
+ if(!b.reactor&&coreEnd<=time)core=Math.min(100,core+Math.min(22,damage*2))
  damageBot(b,damage)
  }
  if(mech&&a){
@@ -386,7 +418,7 @@ function move(dt){
  if(mech||hook||mount){carry=false;hopCount=0}
  if(!mech&&!hook&&slideHeld()&&Math.hypot(v.x,v.z)>12)carry=true
  if(carry&&ground&&!slideHeld()&&slide<=0&&grappleGrace<=0){carry=false;hopCount=0}
- let input=new V(+!!keys.KeyD-!!keys.KeyA,0,+!!keys.KeyS-!!keys.KeyW).normalize().applyAxisAngle(new V(0,1,0),yaw).multiplyScalar(mech?8:normal?17:12)
+ let input=new V(+!!keys.KeyD-!!keys.KeyA,0,+!!keys.KeyS-!!keys.KeyW).normalize().applyAxisAngle(new V(0,1,0),yaw).multiplyScalar(mech?8:time<surgeEnd?23:normal?19:13)
  // Steer toward camera-relative input while preserving launch and grapple speed.
  if((carry||(mech&&slide>0))&&input.lengthSq()){
   const turn=Math.atan2(v.z*input.x-v.x*input.z,v.x*input.x+v.z*input.z)
@@ -439,6 +471,15 @@ function move(dt){
  if(Math.abs(v[axis==='x'?'z':'x'])>5){normal=new V();normal[axis]=Math.sign(p[axis]-q[axis])}
  }
  if(dx>=r-1e-6||dz>=r-1e-6)continue
+ if(k!=='y'&&!mech&&!hook&&keys.KeyW&&keys.Space&&v.y<=5&&v.y>-17&&
+    q.y+s.y/2-p.y<1.45&&Math.abs(input[k])>6&&!glass.includes(o)){
+  const top=q.y+s.y/2
+  const blocked=walls.some(w=>w!==o&&Math.abs(p.x-w.position.x)<w.scale.x/2+.47&&Math.abs(p.z-w.position.z)<w.scale.z/2+.47&&w.position.y+w.scale.y/2>top&&w.position.y-w.scale.y/2<top+1.9)
+  if(!blocked){
+   liftOffset=top-p.y;p.y=top+.01;v.y=2.6;v[k]=input[k];normal=null;jumps=1
+   sound(255,.09);continue
+  }
+ }
  if(k==='y'){
  if(old>=q.y+s.y/2){p.y=q.y+s.y/2;ground=true}
  else if(old+height<=q.y-s.y/2)p.y=q.y-s.y/2-height
@@ -466,11 +507,20 @@ function move(dt){
   if(sandbox&&Math.abs(p[k])>=limit&&p[k]*v[k]>0)v[k]=0
   p[k]=T.MathUtils.clamp(p[k],-limit,limit)
  }
- cam.position.copy(p);cam.position.y+=height-.2
- cam.rotation.set(pitch,yaw,normal?.14*normal.dot(new V(Math.cos(yaw),0,-Math.sin(yaw))):0,'YXZ')
- cam.fov+=((launchTime>0?108:slide>0||hook?96:78)-cam.fov)*dt*9;cam.updateProjectionMatrix()
+ liftOffset*=Math.exp(-dt*14);cam.position.copy(p);cam.position.y+=height-.2-liftOffset
+ const focus=!mech&&(keys.AltLeft||keys.KeyJ)&&!hook&&!slide
+ const recoil=Math.max(0,1-(time-lastShot)/(rail&&!mech?.24:.11))
+ lean+=((normal?.19*normal.dot(new V(Math.cos(yaw),0,-Math.sin(yaw))):0)-lean)*dt*12
+ cam.rotation.set(pitch+recoil*(rail&&!mech?.046:.012),yaw,lean,'YXZ')
+ cam.fov+=((focus?(rail?39:59):launchTime>0?108:slide>0||hook||time<surgeEnd?96:normal?88:78)-cam.fov)*dt*9;cam.updateProjectionMatrix()
  gun.rotation.x=strike?-.48*Math.sin(Math.PI*strike/.55):0
  gun.position.set(0,reload?-.22:ground&&input.length()?Math.sin(time*15)*.009:0,Math.max(0,Math.min(.33,cd))*(mech?.35:.65))
+ if(!mech){
+  gun.position.x=focus?-.32:.014*Math.sin(time*12)*Number(ground&&input.lengthSq()>0)
+  gun.position.z=focus?-.09:recoil*.085
+  gun.position.y+=focus?.135:0
+  gun.rotation.z=reload?-.64*Math.sin(Math.PI*reload/1.1):0
+ }
  if(hook)line(cam.localToWorld(new V(-.28,-.2,-.5)),hook,gold).life=.001
 }
 function tick(dt){
@@ -483,7 +533,7 @@ function tick(dt){
  abilityCD-=dt;boost-=dt; pulse-=dt;time+=dt;dash-=dt;slide-=dt;cd-=dt;hurt-=dt;hit-=dt
  if(mech&&taps&&(tapRemaining-=dt/gameRate())<=0){beginExit();return}
  updateRig(dt)
- if(reload&&(reload=Math.max(0,reload-dt))===0)ammo=32
+ if(reload&&(reload=Math.max(0,reload-dt))===0)ammo=rail?6:32
  if(!mount)move(dt)
  updateField(dt)
  batteryTick(dt)
@@ -498,6 +548,8 @@ function tick(dt){
  if(o.animate){if(o.animate(dt))remove(effects,o);continue}
  if(o.vel){o.position.addScaledVector(o.vel,dt);if(!o.damage){o.vel.y-=20*dt;o.rotation.x+=dt*11}}
  if(o.bolt){
+ const ally=squad.find(u=>u.position.distanceTo(o.position)<.95)
+ if(ally){ally.health-=o.damage||12;burst(ally.position,ice);remove(effects,o);continue}
  if(catching&&o.position.distanceTo(cam.position)<6&&o.vel.dot(dir())<0&&o.position.clone().sub(cam.position).dot(dir())>0){
   remove(effects,o);storedShots++;sound(610,.08)
   if(storedShots>=8)returnVolley()
@@ -521,9 +573,10 @@ function tick(dt){
  if(finisher)return
  if(!mount&&!(mech&&rig.reactor)&&!strike&&!(rig?.ram?.lift>0)&&fire&&cd<=0&&!reload)shoot()
  updateRelay(dt)
+ updateFront(dt)
  if(!sandbox&&!bots.length){
   if(wave===waveCount()){
-   if(!rig?.ram&&!relays.length&&!effects.some(o=>o.wreck||o.flash))return completeSector()
+   if(!rig?.ram&&!relays.length&&!effects.some(o=>o.wreck||o.flash))if(finishObjective(dt))return
   }else{
    if(!delay)delay=3
    if((delay-=dt)<=0){delay=0;spawn()}
@@ -547,14 +600,14 @@ function tick(dt){
  b.shadow.position.set(q.x,.025,q.z);b.shadow.scale.setScalar(1.25+q.y*.07)
  if((b.timer-=dt)<=0){
  b.timer=2.9-wave*.25+Math.random()
- let muzzle=b.limbs[0].arm.localToWorld(new V(0,-.75,1.4));let o=box(scene,...muzzle.toArray(),.36,.36,.65,red,true);o.lookAt(cam.position);o.bolt=true;o.life=5;o.vel=cam.position.clone().sub(muzzle).normalize().multiplyScalar(14+wave*2);effects.push(o)
+ let muzzle=b.limbs[0].arm.localToWorld(new V(0,-.75,1.4));let o=box(scene,...muzzle.toArray(),.36,.36,.65,red,true);const mark=squadTarget(q);o.lookAt(mark);o.bolt=true;o.life=5;o.vel=mark.clone().sub(muzzle).normalize().multiplyScalar(14+wave*2);effects.push(o)
  }}
  $('hud').style.background=hurt>0?'radial-gradient(transparent 45%,#ff174466)':''
  $('cross').textContent=hit>0?'✕':'+'
  $('top').innerHTML=sandbox?'SANDBOX • '+bots.length+(sandboxFrozen?' FROZEN':' ACTIVE')+(slowMotion?' • <b>[L] SLOW MOTION ×0.2</b>':' • [L] Slow motion • [N] Freecam'):sectorName()+'  •  WAVE '+wave+'/'+waveCount()+' &nbsp; ◆ &nbsp; '+bots.length+' HOSTILES &nbsp; ◆ &nbsp; '+bots.filter(b=>b.heavy).length+' HEAVY'
  if(paintMode)$('top').innerHTML='<span style="color:'+palette[pigment]+'">● PAINT '+radii[brushSize]*2+'m</span> · LMB Shoot · RMB Erase · Wheel Colour · −/+ Size · K Clear · I Exit'+(sandboxFrozen?' · G Unfreeze':' · G Freeze')
  $('left').innerHTML='<strong>'+hp+'</strong> '+(mech?'HP • '+rig.shield+' SH':'HP')+' &nbsp; <b>'+rigLabel()+'</b>'
- $('right').innerHTML=mech?kitHud():sandbox?'VX-32 &nbsp; <strong>∞</strong>':reload?'RELOADING':'VX-32 &nbsp; <strong>'+ammo+'</strong> / 32'
+ $('right').innerHTML=mech?kitHud():reload?'RELOADING':(rail?'K-6':'VX-32')+' &nbsp; <strong>'+(sandbox?'∞':ammo)+'</strong>'+(sandbox?'':rail?' / 6':' / 32')
  $('hint').textContent=pilotHint()||batteryHint()||(bots.some(b=>!b.frozen&&b.lock)?'⚠ CANNON LOCK — MOVE':delay?'NEXT WAVE IN '+Math.ceil(delay):hook?'GRAPPLE':normal?'WALL RUN':slide>0?mech?'DASH':'SLIDE':'')
 }
 let last=performance.now()
@@ -633,6 +686,7 @@ function robot(friendly){
 }
 function callRig(){
  if(rig||charge<100)return
+ core=sandbox?100:Math.max(25,core);coreEnd=0
  let at
  const target=aim([...walls,floor])
  if(target?.object===floor&&target.distance<110&&target.point.distanceTo(p)>4&&
@@ -1076,6 +1130,10 @@ function pilotAI(b,dt){
   return
  }
  const toward=delta.clone();toward.y=0;toward.normalize()
+ if(!sandbox&&!hunting&&!b.loot&&distance<32&&distance>7){
+  toward.applyAxisAngle(new V(0,1,0),(b.phase%2?1:-1)*.82)
+  if(b.wait<=0&&b.vy===0&&b.timer<.45)b.vy=7
+ }
  q.addScaledVector(toward,dt*(b.wait>0?-4:hunting?7:distance>12?4:distance<7?-4:0))
  q.x=T.MathUtils.clamp(q.x,2-arenaEdge,arenaEdge-2);q.z=T.MathUtils.clamp(q.z,2-arenaEdge,arenaEdge-2)
  let base=1
@@ -1087,8 +1145,8 @@ function pilotAI(b,dt){
  if(b.timer<=0&&b.wait<=0){
   b.timer=2.1
   const shot=box(scene,...q.toArray(),.21,.21,.45,red,true)
-  shot.lookAt(cam.position);shot.bolt=true;shot.life=3;shot.damage=9
-  shot.vel=cam.position.clone().sub(q).normalize().multiplyScalar(21);effects.push(shot)
+  const mark=squadTarget(q);shot.lookAt(mark);shot.bolt=true;shot.life=3;shot.damage=9
+  shot.vel=mark.clone().sub(q).normalize().multiplyScalar(21);effects.push(shot)
  }
 }
 function pilotHint(){
@@ -1348,7 +1406,7 @@ function buildSector(){
  for(const side of [-1,1])for(const [x,z,width,h,d] of layout){
   const offset=side*((stage()*3+id)%7-3)
   const o=wall(cx+x*side*1.8,cz+z*1.8+offset,width*1.25,h+stage()%4+2,d*1.25)
-  o.material=terrainPaint(worlds[id][3])
+  o.material=stationMaterial(id)
   o.children[0].material=terrainPaint(worlds[id][4],true)
  }
  const range=75+stage()*6
@@ -1391,7 +1449,7 @@ function updateRelay(dt){
 }
 function brief(){
  $('status').textContent=sectorName()+'  •  '+cleared+'/100 CLEARED'
- $('brief').innerHTML=(stage()===10?'Defeat the command walker in the final wave.':'Clear '+waveCount()+' wave'+(waveCount()>1?'s':'')+'.'+(relays.length?' Hold each lime ring for 2 seconds.':''))+'<br>2,000 × 2,000 m • <b>Q</b> repels enemy pilots.'
+ $('brief').innerHTML=(stage()===10?'Defeat the command walker in the final wave.':'Clear '+waveCount()+' wave'+(waveCount()>1?'s':'')+'.'+(relays.length?' Hold each lime ring for 2 seconds.':''))+(needsEvac()?' Reach the dropship after combat.':'')+'<br>Fireteam Kestrel • '+orders[mission()]
 }
 function completeSector(){
  if(sandbox)return finish('SANDBOX CLEAR')
@@ -1847,7 +1905,7 @@ for(const side of [-1,1]){
 let panelUpdate=-1
 function instrumentData(){
  for(const {ctx:c,side,tex} of panels){
-  const hue=side<0&&hp<80?'#ff6448':'#'+kit().color.toString(16).padStart(6,'0')
+  const hue=coreEnd>time?'#ffc94a':side<0&&hp<80?'#ff6448':'#'+kit().color.toString(16).padStart(6,'0')
   c.fillStyle='#051823';c.fillRect(0,0,640,240)
   c.fillStyle='#12343e'
   for(let i=0;i<240;i+=12)c.fillRect(0,i,640,1)
@@ -2134,6 +2192,7 @@ function makePilotArm(base,facing,reach){
 // The transfer camera is independent of the pilot's gameplay camera and landing position.
 const exteriorCam=new T.PerspectiveCamera(49,1,.04,4000)
 function transferCamera(a){
+ if(firstBoard&&!a.throwing){a.rider.visible=false;return cam}
  const focus=a.arm.localToWorld(new V(0,2.65+.48*a.rider.position.y,-a.reach*.43))
  if(a.throwing)focus.lerp(a.arm.localToWorld(a.rider.position.clone()),.46)
  const candidates=a.throwing?[[9,6,-9],[-9,6,-9],[5,5,-13],[-5,6,-13],[0,10,-14]]:[[-4.6,4.2,-10.8],[4.6,4.2,-10.8],[0,4,-12],[-7,6,-8],[7,6,-8],[0,10,-8]]
@@ -2396,6 +2455,13 @@ const stageRing=new T.Mesh(new T.RingGeometry(2.32,2.38,64),new T.MeshBasicMater
 stageRing.rotation.x=-Math.PI/2;stageRing.position.y=-2.36;showroom.add(stageRing)
 const keyLight=new T.DirectionalLight(0xffebcf,2.7)
 keyLight.position.set(4,6,5);showroom.add(keyLight)
+const rimLight=new T.DirectionalLight(0x71cdff,3.4)
+rimLight.position.set(-5,3,-4);showroom.add(rimLight)
+for(let i=0;i<48;i++){
+ const a=Math.PI*i/24
+ const tick=box(showroom,Math.sin(a)*2.16,-2.355,Math.cos(a)*2.16,.027,.012,i%4?.1:.24,i%4?0x8293a7:0xeaffff,true)
+ tick.rotation.y=a
+}
 let sample=null,sampleId=-1
 function previewMech(now){
  if(innerWidth<820)return
@@ -2405,7 +2471,7 @@ function previewMech(now){
   stageRing.material.color.setHex(kit().color)
   sampleId=selected
  }
- sample.rotation.y=-.34+.59*Math.sin(now*.00055)
+ sample.rotation.y=-.52+.28*Math.sin(now*.00055)
  sample.position.y=-.04
  const w=Math.floor(innerWidth*.46),h=Math.floor(innerHeight*.85)
  displayCam.aspect=w/h;displayCam.position.set(0,.8,Math.max(8.5,8.3/displayCam.aspect));displayCam.lookAt(0,0,0);displayCam.updateProjectionMatrix()
@@ -3247,6 +3313,155 @@ function flyCamera(dt){
  const text='FREECAM  •  '+(paused?'PAUSED':slowMotion?'SLOW MOTION':'LIVE')+'  •  '+Math.round(rate)+' m/s  •  J '+(paused?'Play':'Pause')+'  •  H Hide  •  N Return  |  WASD Fly · Space / Ctrl Up / Down · Shift Boost · Wheel Speed'
  if(label.textContent!==text)label.textContent=text
  return eye
+}
+
+// Frontline systems
+let liftOffset=0,rail=false,mags=[32,6],lean=0,surgeEnd=0,surgeReady=0,firstBoard=true,core=0,coreEnd=0
+const squad=[],stationSkins=[]
+const orders=['Cut through the timber line.','Break the polar blockade.','Secure the orbital docks.','Clear the red basin.','Take back the freight district.','Breach the elevated city.','Destroy the caldera guard.','Sweep the ruined outpost.','Secure the crystal fields.','End the siege at midnight.']
+const needsEvac=()=>[3,6,10].includes(stage())
+let evac=null,radarAt=0
+function resetFront(){
+ for(const u of squad)scene.remove(u)
+ squad.length=0
+ if(evac)scene.remove(evac)
+ evac=null;liftOffset=0;rail=false;mags=[32,6];lean=surgeEnd=surgeReady=coreEnd=radarAt=0
+ core=sandbox?100:0;lastShot=-10
+ $('radio').textContent=$('gear').textContent=''
+}
+function detailRifle(g){
+ const hue=rail?0xffaa32:ice
+ const grip=box(g,-.02,-.17,-.04,.12,.26,.15,0x394451);grip.rotation.x=-.23
+ box(g,-.12,-.14,-.18,.18,.16,.23,0x202c3a)
+ box(g,-.24,-.24,.03,.16,.18,.59,0x394754).rotation.y=-.46
+ for(let i=0;i<4;i++)box(g,-.112,-.055,-.26+i*.05,.074,.09,.037,0x111826)
+ for(const x of [-.05,.05])box(g,x,.16,.1,.012,.085,.018,hue,true)
+ box(g,0,.135,-.24,.018,.05,.019,hue,true)
+ if(!rail)return
+ for(const x of [-.075,.075]){
+  box(g,x,0,-.48,.055,.155,.66,0x475469)
+  box(g,x,.082,-.48,.02,.01,.62,hue,true)
+ }
+ for(let i=0;i<5;i++)box(g,0,.012,-.4-.075*i,.22,.17,.026,0x1d2636)
+ box(g,0,.014,-.79,.23,.19,.095,0x222c3a)
+}
+function stationMaterial(id){
+ if(stationSkins[id])return stationSkins[id]
+ const c=document.createElement('canvas');c.width=c.height=512
+ const g=c.getContext('2d'),hue=n=>'#'+n.toString(16).padStart(6,'0')
+ g.fillStyle=hue(worlds[id][3]);g.fillRect(0,0,512,512)
+ for(let i=0;i<4;i++)for(let j=0;j<3;j++){
+  const x=i*128,y=j*170
+  g.fillStyle='#08182680';g.fillRect(x,y,128,5);g.fillRect(x,y,4,171)
+  g.fillStyle='#ffffff29';g.fillRect(x+4,y+5,124,3)
+  for(const n of [13,116])g.fillRect(x+n,y+14,4,4)
+  if((i+j)%3===0){
+   g.fillStyle='#101c2c';g.fillRect(x+16,y+36,100,49)
+   g.fillStyle='#394959';for(let n=0;n<5;n++)g.fillRect(x+20,y+39+9*n,92,4)
+  }
+ }
+ g.fillStyle=hue(worlds[id][4]);g.fillRect(0,66,512,9)
+ g.fillStyle='#eef6ffba';g.font='bold 72px monospace';g.fillText('D'+String(id+1).padStart(2,'0'),148,271)
+ g.fillStyle='#101c29';g.fillRect(0,416,512,38)
+ g.fillStyle='#ffae32';for(let i=0;i<16;i++){g.beginPath();g.moveTo(i*32,450);g.lineTo(i*32+16,420);g.lineTo(i*32+29,420);g.lineTo(i*32+13,450);g.fill()}
+ const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace
+ return stationSkins[id]=new T.MeshLambertMaterial({map})
+}
+function deploySquad(){
+ for(const side of [-1,1]){
+  const u=buildRider(scene)
+  u.side=side;u.health=72;u.cool=.8;u.position.copy(p).add(new V(side*3,.9,-2))
+  box(u,0,1.35,0,.17,.17,.17,ice,true).rotation.z=.785
+  box(u,.24,.27,.43,.11,.13,.75,ink)
+  u.pose.limbs[1].sleeve.rotation.x=-1.45
+  squad.push(u)
+ }
+}
+function squadTarget(q){
+ let best=cam.position
+ for(const u of squad)if(q.distanceTo(u.position)<q.distanceTo(best)&&openPath(q,u.position))best=u.position
+ return best
+}
+function advanceSquad(dt){
+ for(const u of [...squad]){
+  if(u.health<=0){burst(u.position,ice);remove(squad,u);continue}
+  const q=u.position
+  const delta=p.clone().add(new V(u.side*4,0,-3).applyAxisAngle(new V(0,1,0),yaw)).sub(q)
+  delta.y=0
+  const speed=Math.min(19,delta.length()*2)
+  const next=q.clone().addScaledVector(delta.normalize(),speed*dt)
+  let deck=.9
+  for(const w of walls)if(Math.abs(next.x-w.position.x)<w.scale.x/2+.36&&Math.abs(next.z-w.position.z)<w.scale.z/2+.36)deck=Math.max(deck,w.position.y+w.scale.y/2+.9)
+  q.y+=T.MathUtils.clamp(deck-q.y,-dt*14,dt*14)
+  if(q.y>=deck-.01){q.x=next.x;q.z=next.z}
+  for(const l of u.pose.limbs)l.thigh.rotation.x=l.side*Math.sin(time*11)*Math.min(.68,speed*.08)
+  u.cool-=dt
+  if(u.cool>0)continue
+  u.cool=.26
+  const b=bots.filter(o=>!o.reactor&&o!==mount&&q.distanceTo(o.position)<38).sort((a,b)=>a.position.distanceTo(q)-b.position.distanceTo(q)).find(o=>openPath(q,o.position))
+  if(!b)continue
+  u.rotation.y=Math.atan2(b.position.x-q.x,b.position.z-q.z)
+  u.cool=1.45
+  const muzzle=u.localToWorld(new V(.24,.27,.8))
+  line(muzzle,b.position,ice,.045)
+  if(!b.counter)damageBot(b,1)
+ }
+}
+function drawRadar(){
+ const c=$('radar').getContext('2d')
+ c.clearRect(0,0,280,280);c.save();c.translate(140,140)
+ c.fillStyle='#04111bc9';c.strokeStyle='#91e9ff8c';c.lineWidth=2
+ for(const r of [130,65]){
+  c.beginPath();c.arc(0,0,r,0,Math.PI*2);if(r===130)c.fill();c.stroke()
+ }
+ c.fillStyle='#6eddef28';c.beginPath();c.moveTo(0,0);c.arc(0,0,130,-2.25,-.89);c.fill()
+ function dot(q,color,r){
+  const d=q.clone().sub(p);d.y=0;d.applyAxisAngle(new V(0,1,0),-yaw).multiplyScalar(1.65).clampLength(0,121)
+  c.fillStyle=color;c.beginPath();c.arc(d.x,d.z,r,0,Math.PI*2);c.fill()
+ }
+ for(const b of bots)dot(b.position,b.reactor?'#ffb73b':'#ff4d53',b.heavy?9:5)
+ for(const u of squad)dot(u.position,'#51f5ff',5)
+ for(const r of relays)dot(r.position,'#deff46',8)
+ if(evac)dot(evac.position,'#deff46',10)
+ if(rig&&!mech)dot(rig.position,'#58f7ff',9)
+ dot(p,'white',6);c.restore()
+}
+function updateFront(dt){
+ if(!sandbox)advanceSquad(dt)
+ if(time>=radarAt){radarAt=time+.075;drawRadar()}
+ if(sandbox&&time>=coreEnd)core=100
+ const secs=t=>Math.ceil(t-time)+'s'
+ $('gear').textContent=mech?(coreEnd>time?'OVERDRIVE '+secs(coreEnd):'R • CORE '+Math.floor(core)+'%'):(surgeEnd>time?'SURGE '+secs(surgeEnd):'C • SURGE '+(surgeReady>time?secs(surgeReady):'READY'))+'   /   U • '+(rail?'RIFLE':'RAIL')
+ $('radio').textContent=!sandbox&&time<4?'KESTREL  /  '+orders[mission()].toUpperCase():''
+}
+function finishObjective(dt){
+ if(!needsEvac()){completeSector();return true}
+ if(!evac){
+  evac=new T.Group();scene.add(evac)
+  evac.position.copy(sectorOrigin).add(new V(0,.1,60))
+  const ship=new T.Group();evac.add(ship);evac.ship=ship;evac.arrival=0;evac.hold=0
+  box(ship,0,0,0,4,2.3,9,0x33475b)
+  box(ship,0,.1,-4.6,3.6,1.5,2,0x142535).rotation.x=.24
+  box(ship,0,0,0,13,.6,3,0x536473)
+  for(const x of [-5,5]){
+   box(ship,x,0,0,2,2,5,ink)
+   box(ship,x,-1,0,1.65,.13,3.8,ice,true)
+   box(ship,x,1,1.7,.25,2.5,2,0xff8133).rotation.x=.35
+  }
+  const ring=new T.Mesh(relayRing,relayMat);ring.rotation.x=-Math.PI/2;evac.add(ring)
+  box(evac,0,6,0,.14,12,.14,gold,true);sound(330,.5)
+ }
+ evac.arrival+=dt
+ const drift=1-T.MathUtils.smoothstep(evac.arrival,0,3)
+ evac.ship.position.set(drift*55,14+drift*24+Math.sin(time*2)*.4,0)
+ const d=evac.position.clone().sub(p)
+ d.y=0
+ const arrow=['↑','↖','←','↙','↓','↘','→','↗'][(Math.round((Math.atan2(-d.x,-d.z)-yaw)*4/Math.PI)%8+8)%8]
+ if(d.length()<5&&drift===0)evac.hold+=dt
+ else evac.hold=0
+ $('task').textContent='EXTRACT '+arrow+' '+Math.ceil(d.length())+'m • '+(drift?'DROPSHIP INBOUND':evac.hold?'BOARDING '+Math.floor(evac.hold*50)+'%':'HOLD THE LIME RING')
+ if(evac.hold>=2){completeSector();return true}
+ return false
 }
 refreshHangar()
 fillLevels(stage()-1)

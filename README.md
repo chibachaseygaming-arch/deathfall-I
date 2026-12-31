@@ -1,8 +1,8 @@
-# Rift Drive
+# Deathfall
 
 A first-person mech shooter with wall-running, grappling, Titan combat and a 100-level campaign.
 
-[Play Rift Drive in your browser](https://chibachaseygaming-arch.github.io/deathfall-I/)
+[Play Deathfall in your browser](https://chibachaseygaming-arch.github.io/deathfall-I/)
 
 For offline play, download [RiftDrive.zip](RiftDrive.zip), extract all files together and open index.html in a desktop browser. Choose Sandbox for unlimited ammunition, instant abilities and freecam.
 
@@ -15,3 +15,11 @@ Use WASD to move, M to call your Titan and E to interact. In Sandbox, press 2 to
 - Aim at clear ground within 110 metres and press M to drop your Titan. A direct landing damages enemies.
 - Inside a Titan, hold right mouse to catch incoming rounds from the front. Aim and release to fire back. Paint Mode keeps its eraser.
 - Active enemy Titans catch up to eight frontal shots in an orange shield. Flank them, dodge when the targeting line appears, or catch their volley with your own field. They need five seconds to recharge.
+
+## Frontline
+
+- Hold W and Space into a low ledge to vault it. Press C on foot to restore up to 20 HP and sprint for 3.2 seconds.
+- U swaps between the automatic VX-32 and the six-shot K-6 rail rifle. Hold J to focus. R reloads on foot.
+- In a Titan, dash with a direction and Shift. Deal damage to charge the core. At 100%, R restores shields and activates six seconds of faster fire and double damage. Sandbox charges the core automatically.
+- O switches between first-person and exterior boarding. P toggles the driving camera.
+- Two allied pilots join campaign missions. On levels 3, 6 and 10 of every Mega, return to the dropship after combat and hold its landing zone for two seconds.
