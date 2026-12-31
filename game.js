@@ -157,6 +157,7 @@ function updateField(dt){
 }
 function reset(){
  if(jet)leaveJet()
+ clearChute()
  endRepair()
  endPull()
  resetFront()
@@ -215,11 +216,12 @@ oncontextmenu=e=>e.preventDefault()
 onmousedown=e=>{
  if(free)return
  if(!live||repair||finisher||boarding||leaving||rig?.ram?.lift>0)return
+ if(chute?.returning)return
  if(jet){if(!e.button)fire=true;if(e.button===2&&time>=jet.ready){fireRocket(2);jet.missile=time;jet.ready=time+1.6}return}
  if(paintMode){if(e.button===0||e.button===2){brush=e.button;paintStroke()}return}
  if(e.button===2&&mech&&!rig.reactor&&fieldPower>.1){catching=true;fire=false;return}
  if(!e.button&&!catching)fire=true
- if(e.button===2&&!mech&&!mount)startGrapple()
+ if(e.button===2&&!mech&&!mount&&!chute)startGrapple()
 }
 function releaseGrapple(){
  if(!hook)return
@@ -233,9 +235,16 @@ onkeydown=e=>{
  if(!live||repair||finisher||boarding||leaving||e.repeat)return
  if(!free&&e.code==='Digit5'&&!mech&&!mount&&!rig?.ram){
   if(jet)leaveJet()
-  else launchJet()
+  else if(chute){
+   if(!chute.returning){
+    chute.returning=true;chute.start=p.clone();chute.t=0
+    chute.duration=.3+Math.min(.7,p.distanceTo(airframe.position)/160)
+    keys={};fire=false;gun.visible=false;sound(680,.25)
+   }
+  }else launchJet()
   return
  }
+ if(chute&&(chute.returning||['KeyE','Space','KeyN'].includes(e.code)))return
  if(sandbox&&!free&&e.code==='Digit6'){spawnBandit();return}
  if(jet&&(!sandbox||!['KeyG','KeyL','Digit0','Digit1','Digit2','Digit3'].includes(e.code))){keys[e.code]=true;return}
  if(sandbox&&e.code==='KeyN'){
@@ -467,7 +476,7 @@ function hop(){
 function move(dt){
  grappleGrace-=dt; jumpBuffer-=dt;wallGrace-=dt;kickTime-=dt
  if(mech||hook||mount){carry=false;hopCount=0}
- if(!mech&&!hook&&slideHeld()&&Math.hypot(v.x,v.z)>12)carry=true
+ if(!chute&&!mech&&!hook&&slideHeld()&&Math.hypot(v.x,v.z)>12)carry=true
  if(carry&&ground&&!slideHeld()&&slide<=0&&grappleGrace<=0){carry=false;hopCount=0}
  let input=new V(+!!keys.KeyD-!!keys.KeyA,0,+!!keys.KeyS-!!keys.KeyW).normalize().applyAxisAngle(new V(0,1,0),yaw).multiplyScalar(mech?8:time<surgeEnd?23:normal?19:13)
  // Steer toward camera-relative input while preserving launch and grapple speed.
@@ -484,8 +493,13 @@ function move(dt){
  if(hook||mech)launchTime=0
 
  if(mech&&rig.reactor)input.set(0,0,0)
- if(!hook&&!carry&&slide<=0&&launchTime<=0)for(let k of ['x','z'])v[k]+=(input[k]-v[k])*Math.min(1,dt*(ground?15:2.6))
+ if(!chute&&!hook&&!carry&&slide<=0&&launchTime<=0)for(let k of ['x','z'])v[k]+=(input[k]-v[k])*Math.min(1,dt*(ground?15:2.6))
  v.y-=dt*(normal&&v.y<=0?2:26)
+ if(chute){
+  carry=false;normal=null
+  v.y=Math.max(-4.5,v.y)
+  for(const k of ['x','z'])v[k]=T.MathUtils.lerp(v[k],input[k]*1.5,dt*1.25)
+ }
  if(hook?.walker)reelWalker()
  else if(hook){
   const rope=hook.clone().sub(cam.position),length=rope.length()
@@ -715,17 +729,77 @@ function buildFlightDeck(){
  deck.controls=flightControls(deck)
  return deck
 }
-function launchJet(){
+let chute=null,canopy,risers
+function buildChute(){
+ risers=new T.Group();cam.add(risers)
+ for(const side of [-1,1]){
+  const strap=new T.Group();risers.add(strap)
+  strap.position.set(side*.86,.34,-1);strap.rotation.z=-side*.24
+  box(strap,0,.14,0,.044,.89,.028,ink)
+  box(strap,0,.32,.016,.012,.53,.005,0xff8d28,true)
+  box(strap,0,-.12,0,.069,.08,.043,0x788996)
+  box(strap,0,-.12,.023,.04,.035,.009,ink)
+ }
+ const root=new T.Group()
+ for(let i=-5;i<=5;i++){
+  const rib=box(root,i*.76,6.6-i*i*.069,0,.85,.48,3.7,Math.abs(i)===4?ice:i%2?0xff7122:0xd84619)
+  rib.rotation.z=-i*.15
+ }
+ for(const side of [-1,1])for(const z of [-1.65,1.65]){
+  const a=new V(.36*side,1.16,0),b=new V(3.8*side,4.9,z)
+  const cord=box(root,...a.clone().lerp(b,.5).toArray(),.035,.035,a.distanceTo(b),ink)
+  cord.quaternion.setFromUnitVectors(new V(0,0,1),b.sub(a).normalize())
+ }
+ scene.add(root);return root
+}
+function clearChute(){
+ if(!chute)return
+ risers.visible=false;canopy.visible=false;scene.remove(airframe);chute=null;gun.visible=true
+}
+function coastJet(dt){
+ const c=chute,q=airframe.position
+ c.age+=dt
+ const speed=c.speed*Math.max(0,1-c.age/3.2)
+ q.addScaledVector(c.direction,speed*dt)
+ q.x=T.MathUtils.clamp(q.x,-994,994);q.z=T.MathUtils.clamp(q.z,-994,994)
+ for(const w of walls)if(Math.abs(q.x-w.position.x)<w.scale.x/2+3&&Math.abs(q.z-w.position.z)<w.scale.z/2+3)q.y=Math.max(q.y,w.position.y+w.scale.y/2+3)
+ airframe.rotation.set(c.pitch*Math.exp(-3*c.age),c.yaw,c.bank*Math.exp(-3*c.age),'YXZ')
+ canopy.position.copy(p);canopy.rotation.y=yaw
+ canopy.scale.setScalar(.1+.9*T.MathUtils.smoothstep(c.age,0,.38))
+ risers.visible=!c.returning
+ const half=Math.tan(cam.fov*Math.PI/360)
+ risers.scale.set(half*cam.aspect,half,1);risers.position.y=canopy.scale.x-1
+ if(!c.returning)return
+ c.t+=dt
+ const f=Math.min(1,c.t/c.duration)
+ canopy.visible=false
+ p.lerpVectors(c.start,q,T.MathUtils.smoothstep(f,0,1))
+ p.y+=Math.sin(Math.PI*f)*4
+ cam.position.copy(p);cam.position.y+=1.65
+ cam.lookAt(q)
+ if(f>=1){
+  clearChute();yaw=c.yaw;launchJet(true)
+  jet.ready=c.ready;jet.speed=Math.max(28,speed);flyJet(0)
+ }
+}
+function launchJet(reboarding=false){
  airframe??=buildJet()
  jet={speed:28,bank:0,ready:0,rollInput:0,pullInput:0,shot:-1,missile:-1}
  flightDeck??=buildFlightDeck();flightDeck.visible=true;$('hud').classList.add('flying');airframe.visible=false;scene.add(airframe);gun.visible=false;ground=false
  hook=normal=null;slide=0;carry=false;fire=false
- p.y=Math.max(9,p.y+5);pitch=.08
+ if(!reboarding)p.y=Math.max(9,p.y+5)
+ pitch=.08
  sound(420,.45);flyJet(0)
 }
 function leaveJet(){
- flightDeck.visible=false;$('hud').classList.remove('flying');scene.remove(airframe);jet=null;gun.visible=true;fire=false
- ground=false;remount=1;v.y=18;carry=true;jumps=1;grappleGrace=.3
+ flightDeck.visible=false;$('hud').classList.remove('flying')
+ const direction=new V(-Math.sin(yaw),0,-Math.cos(yaw))
+ chute={direction,yaw,pitch,bank:jet.bank,ready:jet.ready,speed:Math.max(24,jet.speed),age:0}
+ canopy??=buildChute();canopy.visible=true;airframe.visible=true
+ jet=null;gun.visible=true;fire=false
+ ground=false;remount=1;carry=false;jumps=1;grappleGrace=0
+ p.y+=2;v.copy(direction).multiplyScalar(12);v.y=24
+ pitch=-.28;coastJet(0)
  cam.position.copy(p);cam.position.y+=1.65
  cam.rotation.set(pitch,yaw,0,'YXZ')
  sound(760,.18)
@@ -784,10 +858,14 @@ function tick(dt){
  updateRig(dt)
  if(reload&&(reload=Math.max(0,reload-dt))===0)ammo=capacity()
  if(jet)flyJet(dt)
- else if(!mount)move(dt)
+ else if(chute){
+  if(!chute.returning)move(dt)
+  if(ground)clearChute()
+  else coastJet(dt)
+ }else if(!mount)move(dt)
  updateField(dt)
  updateCores(dt)
- if(!jet)batteryTick(dt)
+ if(!jet&&!chute)batteryTick(dt)
  if(repair)return
  if(mech)walkCycle+=dt*8
  const speed=mount?0:Math.round(p.distanceTo(lastPos)*3.6/dt)
@@ -863,6 +941,7 @@ function tick(dt){
  $('left').innerHTML='<strong>'+hp+'</strong> '+(mech?'HP • '+rig.shield+' SH':'HP')+' &nbsp; <b>'+rigLabel()+'</b>'
  $('right').innerHTML=mech?kitHud():reload?'RELOADING':(launchNames[launcher]||(rail?'K-6':'VX-32'))+' &nbsp; <strong>'+(sandbox?'∞':ammo)+'</strong>'+(sandbox?'':' / '+capacity())
  $('hint').textContent=(mount||hook?.walker?batteryHint():pilotHint()||batteryHint())||(bots.some(b=>!b.frozen&&b.lock)?'⚠ CANNON LOCK — MOVE':delay?'NEXT WAVE IN '+Math.ceil(delay):hook?'GRAPPLE':normal?'WALL RUN':slide>0?mech?'DASH':'SLIDE':'')
+ if(chute)$('hint').textContent=chute.returning?'RETURNING TO KITE':'PARACHUTE  /  WASD GLIDE  /  5 REBOARD KITE  '+Math.round(p.distanceTo(airframe.position))+' m'
  if(jet){
   $('gear').textContent='KITE  /  LMB CANNON'
   $('right').textContent='RMB MISSILE '+(jet.ready<=time?'READY':(jet.ready-time).toFixed(1)+'s')
