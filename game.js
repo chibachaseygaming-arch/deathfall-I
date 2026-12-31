@@ -236,6 +236,7 @@ onkeydown=e=>{
   else launchJet()
   return
  }
+ if(sandbox&&!free&&e.code==='Digit6'){spawnBandit();return}
  if(jet&&(!sandbox||!['KeyG','KeyL','Digit0','Digit1','Digit2','Digit3'].includes(e.code))){keys[e.code]=true;return}
  if(sandbox&&e.code==='KeyN'){
   if(free)leaveFreecam()
@@ -386,7 +387,7 @@ function damageBot(b,amount,disableEjection=false,blastOrigin=null){
  if(b.loot&&!cell){cell=true;notice='BATTERY RECOVERED';noticeTime=2}
  remove(bots,b);kills++
  if(blastOrigin)blastWreck(b,blastOrigin)
- else if(b.heavy)detonate(b.position,true)
+ else if(b.heavy||b.bandit)detonate(b.position,true)
  else if(b.pilot){scatterSuit(b);sound(65,.32)}
  else launchWreck(b)
  if(!rig)charge=Math.min(100,charge+25)
@@ -711,6 +712,7 @@ function tick(dt){
  if(!mount&&!(mech&&rig.reactor)&&!strike&&!(rig?.ram?.lift>0)&&fire&&cd<=0&&!reload){if(jet)jetCannon();else shoot()}
  updateRelay(dt)
  updateFront(dt)
+ airWarning()
  if(!sandbox&&!bots.length){
   if(wave===waveCount()){
    if(!rig?.ram&&!relays.length&&!effects.some(o=>o.wreck||o.flash))if(finishObjective(dt))return
@@ -721,6 +723,7 @@ function tick(dt){
  }
  for(let b of bots){
  if(b.reactor||b.frozen||b.stun>time)continue
+ if(b.bandit){dogfight(b,dt);continue}
  if(b.pilot){pilotAI(b,dt);continue}
  if(b.heavy){if(b!==mount)heavyAI(b,dt);continue}
  let q=b.position,d=cam.position.clone().sub(q),dist=d.length()
@@ -749,7 +752,7 @@ function tick(dt){
  if(jet){
   $('gear').textContent='KITE  /  ALT '+Math.round(p.y)+' m  /  LMB CANNON'
   $('right').textContent='RMB MISSILE '+(jet.ready<=time?'READY':(jet.ready-time).toFixed(1)+'s')
-  $('hint').textContent='W THROTTLE   S BRAKE   A/D BANK   SHIFT BOOST   SPACE/CTRL ALTITUDE   5 EJECT'
+  $('hint').textContent='W THROTTLE   S BRAKE   A/D BANK   SHIFT BOOST   SPACE/CTRL ALTITUDE   5 EJECT'+(sandbox?'   6 ENEMY JET':'')
  }
 }
 let last=performance.now()
@@ -971,7 +974,7 @@ $('dev').onclick=()=>{
  $('status').textContent='SANDBOX'
  reset();refreshHangar()
  $('campaign').hidden=true;$('hangar').hidden=false
- $('brief').textContent='N Freecam · I Titan paintballs • B Building · V Wall · T Rotate · H Height · Z Undo · X Clear'
+ $('brief').textContent='6 Enemy jet / N Freecam · I Titan paintballs • B Building · V Wall · T Rotate · H Height · Z Undo · X Clear'
  $('start').textContent='DEPLOY IN SANDBOX ↗'
 }
 // Campaign setup runs after the gameplay declarations.
@@ -1984,6 +1987,87 @@ function chargeWalker(dt){
 
 
 
+function spawnBandit(){
+ const b=buildJet(),n=bots.filter(o=>o.bandit).length
+ b.bandit=true;b.frozen=sandboxFrozen;b.hp=b.maxHP=100
+ b.progress=0;b.nextShot=0;b.escape=0;b.side=n%2?1:-1
+ const ahead=dir().applyAxisAngle(new V(0,1,0),n?b.side*(.34+.23*Math.floor(n/2)):0)
+ b.position.copy(cam.position).addScaledVector(ahead,145)
+ if(Math.max(Math.abs(b.position.x),Math.abs(b.position.z))>985)b.position.addScaledVector(ahead,-290)
+ b.position.clamp(new V(-980,jet?15:32,-980),new V(980,285,980))
+ b.heading=p.clone().sub(b.position).normalize()
+ b.quaternion.setFromUnitVectors(new V(0,0,-1),b.heading)
+ b.hitParts=[]
+ b.traverse(m=>{
+  if(!m.isMesh)return
+  m.unit=b;b.hitParts.push(m)
+  if(m.material.color.getHex()===0xaac2ce)m.material=terrainPaint(0xce253c,false)
+ })
+ b.bar=box(b,0,1.9,0,2,.13,.16,red,true)
+ scene.add(b);bots.push(b);sound(465,.15)
+ notice='ENEMY JET  /  '+(b.frozen?'G TO UNFREEZE':'ACTIVE');noticeTime=2
+}
+function dogfight(b,dt){
+ const q=b.position,delta=p.clone().sub(q),range=delta.length()
+ const aimAt=delta.normalize(),close=range<38
+ if(close&&time>=b.escape){
+  b.escape=time+1.45
+  b.exit=b.heading.clone().add(new V(.4*b.side,.55,0)).normalize()
+ }
+ if(time>=b.escape)b.exit=null
+ const goal=(b.exit||aimAt).clone()
+ if(q.y<16)goal.y=Math.max(.45,goal.y)
+ if(q.y>270)goal.y=-.6
+ if(Math.max(Math.abs(q.x),Math.abs(q.z))>920)goal.set(-q.x,0,-q.z).normalize()
+ const turn=new T.Quaternion().setFromUnitVectors(b.heading,goal.normalize())
+ const bank=T.MathUtils.clamp(turn.y*2,-.95,.95)
+ b.heading.applyQuaternion(new T.Quaternion().rotateTowards(turn,dt*1.85)).normalize()
+ q.addScaledVector(b.heading,dt*(jet?63:44))
+ q.y=Math.max(10,q.y)
+ for(const w of walls)if(Math.abs(q.x-w.position.x)<w.scale.x/2+5&&Math.abs(q.z-w.position.z)<w.scale.z/2+5)q.y=Math.max(q.y,w.position.y+w.scale.y/2+3)
+ b.rotation.set(Math.asin(b.heading.y),Math.atan2(-b.heading.x,-b.heading.z),bank,'YXZ')
+ const tracking=time>=b.nextShot&&range>32&&range<355&&b.heading.dot(aimAt)>.91&&openPath(q,p)
+ b.progress=tracking?b.progress+dt:0
+ if(b.progress>=.85){
+  banditMissile(b);b.progress=0;b.nextShot=time+4
+ }
+}
+function banditMissile(b){
+ const m=new T.Group(),heading=b.heading.clone()
+ m.position.copy(b.position);m.bolt=true;m.hostileMissile=true
+ box(m,0,0,0,.34,.34,1.8,ink)
+ box(m,0,0,-1,.39,.39,.52,red,true)
+ box(m,0,0,1.6,.26,.26,1.5,0xff8426,true)
+ let age=0
+ m.animate=dt=>{
+  age+=dt
+  const target=p.clone();target.y+=jet?0:mech?4:1
+  const delta=target.sub(m.position),distance=delta.length()
+  if(distance<(jet||mech?4:2)){
+   if(mech)damageRig(24);else hp-=24
+   hurt=.35;detonate(m.position,false);return true
+  }
+  if(age>4||!openPath(m.position,m.position.clone().addScaledVector(heading,dt*125))){
+   detonate(m.position,false);return true
+  }
+  delta.normalize()
+  if(heading.dot(delta)<=.25){m.hostileMissile=false;return true}
+  heading.applyQuaternion(new T.Quaternion().rotateTowards(new T.Quaternion().setFromUnitVectors(heading,delta),dt*1.75))
+  const from=m.position.clone()
+  m.position.addScaledVector(heading,dt*125);m.lookAt(m.position.clone().add(heading))
+  line(from,m.position,red,.14)
+  return false
+ }
+ scene.add(m);effects.push(m);sound(210,.35)
+}
+let alarmAt=0
+function airWarning(){
+ if(!sandbox||sandboxFrozen)return
+ const incoming=effects.some(o=>o.hostileMissile)
+ if(!incoming&&!bots.some(b=>b.bandit&&b.progress>0))return
+ $('radio').textContent=incoming?'MISSILE INBOUND / BREAK HARD':'ENEMY JET LOCKING ON'
+ if(time>=alarmAt){sound(incoming?940:550,.13);alarmAt=time+(incoming?.28:.5)}
+}
 function sandboxTarget(type){
  if(!type){
   if(mount)dismount()
@@ -3755,6 +3839,7 @@ const orders=['Cut through the timber line.','Break the polar blockade.','Secure
 const needsEvac=()=>[3,6,10].includes(stage())
 let evac=null,radarAt=0
 function resetFront(){
+ alarmAt=0
  for(const u of squad)scene.remove(u)
  squad.length=0
  if(evac)scene.remove(evac)
@@ -3802,7 +3887,7 @@ function seekerTarget(){
  const heading=dir(),origin=cam.position
  let best=null,score=0
  for(const b of bots){
-  if(!b.heavy)continue
+  if(!b.heavy&&!b.bandit)continue
   const offset=b.position.clone().sub(origin),distance=offset.length()
   const dot=heading.dot(offset.normalize())
   // Include the Titan's torso even when the pilot aims below its center.
@@ -3829,7 +3914,7 @@ function updateSeeker(){
  cam.updateMatrixWorld()
  const center=b.position.clone().project(cam)
  const depth=-b.position.clone().applyMatrix4(cam.matrixWorldInverse).z
- const size=T.MathUtils.clamp(innerHeight*cam.projectionMatrix.elements[5]*2.45*b.scale.y/depth,84,Math.max(84,Math.min(innerHeight,innerWidth)-12))
+ const size=T.MathUtils.clamp(innerHeight*cam.projectionMatrix.elements[5]*(b.bandit?5.6:2.45*b.scale.y)/depth,84,Math.max(84,Math.min(innerHeight,innerWidth)-12))
  const clamp=(x,max)=>T.MathUtils.clamp(x,size/2+4,max-size/2-4)+'px'
  lockBox.style.left=clamp((1+center.x)*innerWidth/2,innerWidth)
  lockBox.style.top=clamp((1-center.y)*innerHeight/2,innerHeight)
@@ -3851,7 +3936,7 @@ function fireRocket(kind){
   age+=dt
   if(age>5)return true
   if(target&&bots.includes(target))heading.lerp(target.position.clone().sub(rocket.position).normalize(),Math.min(1,dt*9)).normalize()
-  const step=dt*(kind===1?110:78),from=rocket.position.clone()
+  const step=dt*(kind===1?110:target?.bandit?155:78),from=rocket.position.clone()
   scene.updateMatrixWorld()
   const impact=new T.Raycaster(from,heading,0,step).intersectObjects(fireTargets(),false)[0]
   rocket.position.copy(impact?.point||from.clone().addScaledVector(heading,step))
@@ -3866,7 +3951,7 @@ function fireRocket(kind){
    const d=b.position.distanceTo(at)
    if(b!==obj.unit&&(d>=6||!openPath(from,b.position)))continue
    const power=b===obj.unit?damage:Math.ceil(damage*.5*(1-d/6))
-   playerHit(b,b.heavy?power:Math.min(12,power),true);hit=.16
+   playerHit(b,b.heavy||b.bandit?power:Math.min(12,power),true);hit=.16
   }
   return true
  }
@@ -3985,7 +4070,11 @@ function drawRadar(){
   c.fillRect(-8,-2,17,3);c.fillRect(-5,1,4,4);c.fillRect(-3,-5,6,3)
   c.restore()
  }
- for(const b of bots)dot(b.position,b.reactor?'#ffb73b':'#ff4d53',b.heavy?9:5)
+ for(const b of bots)if(b.bandit){
+  const pos=b.position.clone().sub(p);pos.y=0;pos.applyAxisAngle(new V(0,1,0),-yaw).multiplyScalar(1.65).clampLength(0,116)
+  c.save();c.translate(pos.x,pos.z);c.rotate(yaw-Math.atan2(-b.heading.x,-b.heading.z))
+  c.fillStyle='#ff485e';c.beginPath();c.moveTo(0,-13);c.lineTo(11,10);c.lineTo(0,5);c.lineTo(-11,10);c.fill();c.restore()
+ }else dot(b.position,b.reactor?'#ffb73b':'#ff4d53',b.heavy?9:5)
  for(const u of squad)dot(u.position,'#51f5ff',5)
  for(const r of relays)dot(r.position,'#deff46',8)
  if(evac)dot(evac.position,'#deff46',10)
