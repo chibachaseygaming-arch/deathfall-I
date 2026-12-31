@@ -270,7 +270,7 @@ onkeydown=e=>{
   hp=Math.min(100,hp+20);sound(580,.4);return
  }
  if(mech&&e.code==='KeyR'&&core>=100&&!paintMode&&!mount){
-  core=0;coreEnd=time+6;rig.shield=50;sound(740,.7);return
+  if(!rig.cast)startCore(rig,selected);return
  }
  if(e.code==='KeyP'&&mech){chase=!chase;sound(310,.09);return}
  if(e.code==='KeyC'&&mech&&abilityCD<=0)activateKit()
@@ -323,6 +323,8 @@ function breakPane(o){burst(o.position,ice);remove(glass,o);sound(1200)}
 function damageBot(b,amount,disableEjection=false,blastOrigin=null){
  if(b.heavy&&!blastOrigin&&!disableEjection){
   if(b.reactor)return
+  amount=coreArmor(b,amount)
+  if(!amount)return
   const absorbed=Math.min(amount,b.shield)
   b.shield-=absorbed;amount-=absorbed
   b.guard.scale.x=2*b.shield/50
@@ -347,7 +349,7 @@ function damageBot(b,amount,disableEjection=false,blastOrigin=null){
 function shoot(){
  lastShot=time
  const k=kit(),powered=mech&&boost>0
- cd=mech?k.interval*(powered&&selected===1?.44:1)*(coreEnd>time?.62:1):rail?.62:.085;gunshot(mech?.78:rail?.52:1,mech?.48:.38,cd)
+ cd=mech?k.interval*(powered&&selected===1?.44:1):rail?.62:.085;gunshot(mech?.78:rail?.52:1,mech?.48:.38,cd)
  if(!sandbox&&!mech&&!--ammo)reload=1.1
  let a=aim(fireTargets())
  let at=a?.point||cam.position.clone().addScaledVector(dir(),90)
@@ -373,8 +375,8 @@ function shoot(){
  let damage=mech?k.damage:rail?(b.heavy?22:9):1
  if(mech&&selected===4)damage+=Math.max(0,9-Math.floor(cam.position.distanceTo(at)/2))
  if(powered&&selected===8)hp=Math.min(400,hp+3)
- if(mech&&coreEnd>time){damage*=2;burst(b.position,0xffc941)}
- if(!b.reactor&&coreEnd<=time)core=Math.min(100,core+Math.min(22,damage*2))
+
+ if(!b.reactor&&!rig?.cast&&b.cast?.id!==7)core=Math.min(100,core+Math.min(22,damage*2))
  damageBot(b,damage)
  }
  if(mech&&a){
@@ -536,6 +538,7 @@ function tick(dt){
  if(reload&&(reload=Math.max(0,reload-dt))===0)ammo=rail?6:32
  if(!mount)move(dt)
  updateField(dt)
+ updateCores(dt)
  batteryTick(dt)
  if(mech)walkCycle+=dt*8
  const speed=mount?0:Math.round(p.distanceTo(lastPos)*3.6/dt)
@@ -544,7 +547,7 @@ function tick(dt){
  $('gauge').style.transform='scaleX('+Math.min(1,speed/300)+')'
  $('meter').className=launchTime>0?'fast':carry&&slideHeld()?'chain':''
  for(let o of [...effects]){
- if(sandbox&&sandboxFrozen&&o.bolt)continue
+ if(sandbox&&sandboxFrozen&&(o.bolt||o.enemyWave))continue
  if(o.animate){if(o.animate(dt))remove(effects,o);continue}
  if(o.vel){o.position.addScaledVector(o.vel,dt);if(!o.damage){o.vel.y-=20*dt;o.rotation.x+=dt*11}}
  if(o.bolt){
@@ -747,6 +750,7 @@ function board(){
  p.copy(rig.pad.position);p.y=Math.max(0,p.y-.06);v.set(0,0,0);slide=reload=dash=0;hook=null;weapon(true);sound(145,.43)
 }
 function exitRig(destroyed=false){
+ stopCore(rig)
  stopField()
  setPaintMode(false)
  restorePose()
@@ -920,7 +924,7 @@ function cancelCounter(b){
  b.timer=1.9
 }
 function catchEnemyShots(b,source,count,power,auto=false){
- if(!b.heavy||b.reactor||b.frozen||paintMode||b===mount||b.stun>time||b.counterReady>time)return false
+ if(!b.heavy||b.cast||b.reactor||b.frozen||paintMode||b===mount||b.stun>time||b.counterReady>time)return false
  const toward=source.clone().sub(b.position);toward.y=0
  const front=new V(Math.sin(b.rotation.y),0,Math.cos(b.rotation.y))
  if(toward.normalize().dot(front)<.55)return false
@@ -974,6 +978,7 @@ function heavyAI(b,dt){
  const pilot=p.clone();pilot.y+=mech?4.85:slide>0?.65:1.1
  const ally=rig&&!rig.drop&&!mech?rig.position:null
  if(b.counter){updateCounter(b,dt,pilot,ally);return}
+ if(b.cast&&b.cast.id!==2&&b.cast.id!==7)return
  function clear(point){
   const delta=point.clone().sub(q),range=delta.length()
   ray.set(q,delta.normalize())
@@ -1307,11 +1312,12 @@ function paintRig(body=rig){
 }
 function cycleRig(step){
  if(!live||finisher||boarding||leaving||!sandbox||rig?.ram)return
+ stopCore(rig)
  equip((selected+step+kits.length)%kits.length)
  if(rig)paintRig()
  if(mech){weapon(true);cd=0;fire=false}
  boost=abilityCD=taps=0
- notice=kit().name+' • '+kit().weapon+' • [C] '+kit().ability
+ notice=kit().name+' • [C] '+kit().ability+' • [R] '+coreTypes[selected].name
  noticeTime=2;sound(420,.09)
 }
 let lastWheel=-1
@@ -1324,7 +1330,7 @@ onwheel=e=>{
 function equip(id){
  selected=(sandbox||id<=Math.floor(cleared/10))&&kits[id]?id:0
  $('loadout').value=String(selected)
- $('spec').textContent=kit().weapon+' • [C] '+kit().ability+' — '+kit().description
+ $('spec').textContent=kit().weapon+' • [C] '+kit().ability+' • R '+coreTypes[selected].name+' — '+coreTypes[selected].info
  if(!sandbox)try{localStorage.setItem('rift-loadout',String(selected))}catch{}
 }
 function refreshHangar(){
@@ -2111,6 +2117,7 @@ function poseHatch(body,amount){
 
 // The arm and camera share a landing path in the mech's forward frame.
 function beginExit(){
+ stopCore(rig)
  stopField()
  setPaintMode(false)
  const base=p.clone()
@@ -2786,6 +2793,7 @@ function createLandscape(id){
 
 let finisher=null,strike=0
 function armorWalker(b){
+ b.coreWait=5+(b.weaponId%4)*.85
  b.hp+=100;b.maxHP=b.hp;b.shield=50
  b.guard=box(b,0,1.99,0,2,.08,.1,ice,true)
  if(sandbox){
@@ -2802,6 +2810,7 @@ function armorWalker(b){
 }
 function damageRig(amount){
  if(!rig||rig.ram||rig.reactor)return
+ amount=coreArmor(rig,amount)
  const absorb=Math.min(amount,rig.shield)
  rig.shield-=absorb
  rig.armor=Math.max(0,(mech?hp:rig.armor)-(amount-absorb))
@@ -2824,6 +2833,7 @@ function burnReactor(b,dt){
  if(Math.random()<.55)ember(at.clone().add(new V(0,1,0)),new V(.55,2.2,.25),.55+heat*.5,1.3,true)
 }
 function enterReactor(b){
+ stopCore(b)
  cancelCounter(b)
  b.nextEmber=0;b.reactor=burnSeconds;b.lock=null
  if(b===rig){boost=slide=0;fire=false}
@@ -3203,8 +3213,9 @@ function setPaintMode(active){
  stopBrush()
  if(active===paintMode)return
  paintMode=active
+ if(active){stopCore(rig);for(const b of bots)stopCore(b)}
  for(const b of bots)if(b.badge)preparePainter(b)
- for(const o of [...effects])if(active?o.titanShell:o.painter)remove(effects,o)
+ for(const o of [...effects])if(active?(o.titanShell||o.coreWave):o.painter)remove(effects,o)
  if(!active)wipeVisor()
 }
 function wipeVisor(){
@@ -3489,8 +3500,9 @@ function updateFront(dt){
  if(time>=radarAt){radarAt=time+.075;drawRadar()}
  if(sandbox&&time>=coreEnd)core=100
  const secs=t=>Math.ceil(t-time)+'s'
- $('gear').textContent=mech?(coreEnd>time?'OVERDRIVE '+secs(coreEnd):'R • CORE '+Math.floor(core)+'%'):(surgeEnd>time?'SURGE '+secs(surgeEnd):'C • SURGE '+(surgeReady>time?secs(surgeReady):'READY'))+'   /   U • '+(rail?'RIFLE':'RAIL')
- $('radio').textContent=!sandbox&&time<4?'KESTREL  /  '+orders[mission()].toUpperCase():''
+ $('gear').textContent=mech?(rig.cast?rig.cast.type.name+' '+secs(coreEnd):'R • '+coreTypes[selected].name+' '+Math.floor(core)+'%'):(surgeEnd>time?'SURGE '+secs(surgeEnd):'C • SURGE '+(surgeReady>time?secs(surgeReady):'READY'))+'   /   U • '+(rail?'RIFLE':'RAIL')
+ const danger=bots.find(b=>b.cast&&!b.frozen&&b.cast.delay>0)||bots.find(b=>b.cast&&!b.frozen)
+ $('radio').textContent=danger?'⚠ '+kits[danger.weaponId].name+' • '+danger.cast.type.name+' • '+(danger.cast.delay>0?danger.cast.type.counter: 'ACTIVE'):!sandbox&&time<4?'KESTREL  /  '+orders[mission()].toUpperCase():''
 }
 function finishObjective(dt){
  if(!needsEvac()){completeSector();return true}
@@ -3520,6 +3532,200 @@ function finishObjective(dt){
  $('task').textContent='EXTRACT '+arrow+' '+Math.ceil(d.length())+'m • '+(drift?'DROPSHIP INBOUND':evac.hold?'BOARDING '+Math.floor(evac.hold*50)+'%':'HOLD THE LIME RING')
  if(evac.hold>=2){completeSector();return true}
  return false
+}
+
+// Both factions use the same core timings and targeting rules.
+const coreTypes=[
+ ['Barrage','Three blasts at the marked point','LEAVE THE MARK',3,.45,100],
+ ['Swarm','Tracking burst of 16 rounds','TAKE COVER',16,.14,70],
+ ['Citadel','Rebuild shields and cut damage by 75%','WAIT OUT ARMOR',6,1,80],
+ ['Blackout','Shock and disable nearby weapons','BACK AWAY',1,1,26],
+ ['Crosscut','Three close-range blade sweeps','DASH AWAY',3,.32,16],
+ ['Skewer','Piercing rail strike through enemies','SIDESTEP',1,.75,150],
+ ['Aftershock','Expanding ground shockwaves','JUMP',3,.75,33],
+ ['Ghost','Phase through damage for four seconds','HOLD FIRE',8,.5,80],
+ ['Bloodlink','Drain nearby armor to repair hull','BREAK CONTACT',8,.45,32],
+ ['Thunderhead','Lightning strikes up to five targets','KEEP MOVING',4,.7,60],
+ ['Daybreak','Steer a sustained cutting beam','STRAFE',20,.15,110]
+].map(([name,info,counter,pulses,interval,range])=>({name,info,counter,pulses,interval,range}))
+const coreBand=new T.RingGeometry(.94,1,48)
+function coreRing(point,color,radius){
+ const m=box(scene,...point.toArray(),radius,radius,1,color,true)
+ m.geometry=coreBand;m.rotation.x=-Math.PI/2;m.life=.15;effects.push(m)
+ return m
+}
+function stopCore(owner){
+ if(!owner)return
+ owner.cast=null
+ if(owner===rig)coreEnd=0
+}
+function coreArmor(owner,amount){
+ if(!owner.cast||owner.cast.delay>0||owner.frozen)return amount
+ if(owner.cast.id===7)return 0
+ return owner.cast.id===2?Math.ceil(amount*.25):amount
+}
+function coreOrigin(owner){return owner===rig?rigCenter():owner.position.clone()}
+function coreTargets(owner){
+ if(owner===rig)return bots.filter(b=>!b.reactor).map(b=>({body:b,pos:b.position}))
+ const list=[]
+ if(!mech)list.push({body:null,pos:p.clone().add(new V(0,slide>0?.6:1,0))})
+ if(rig&&!rig.drop&&!rig.ram&&!rig.reactor)list.push({body:rig,pos:rigCenter()})
+ return list
+}
+function startCore(owner,id,target){
+ const player=owner===rig,type=coreTypes[id]
+ const from=coreOrigin(owner)
+ const goal=player?(aim(fireTargets())?.point||cam.position.clone().addScaledVector(dir(),type.range)):target.clone()
+ const axis=goal.clone().sub(from).normalize()
+ const delay=player?(id===0?.45:0):1.45
+ const point=from.clone().addScaledVector(axis,Math.min(type.range,goal.distanceTo(from)))
+ owner.cast={type,id,axis,point,delay,age:0,n:0,glow:0,color:kits[id].color}
+ if(player){core=0;coreEnd=time+delay+type.pulses*type.interval}
+ else{
+  owner.coreWait=18+id%5;owner.lock=null;owner.timer=2
+  owner.rotation.y=Math.atan2(axis.x,axis.z)
+ }
+ sound(player?760:395,.42)
+}
+function updateCores(dt){
+ if(paintMode)return
+ for(const b of [...bots,rig]){
+  if(!b||b.reactor||b.frozen||b.stun>time||b===mount||b.ram)continue
+  const player=b===rig
+  if(player?!mech:!b.heavy||!bots.includes(b))continue
+  if(!b.cast&&!player&&!b.counter){
+   b.coreWait-=dt
+   if(b.coreWait<=0){
+    const limit=coreTypes[b.weaponId].range
+    const target=coreTargets(b).find(t=>t.pos.distanceTo(b.position)<=limit&&openPath(b.position,t.pos))
+    if(target)startCore(b,b.weaponId,target.pos)
+   }
+  }
+  const f=b.cast
+  if(!f)continue
+  const from=coreOrigin(b)
+  f.glow-=dt
+  if(f.glow<=0){
+   f.glow=.1
+   const base=from.clone();base.y-=4.73
+   coreRing(base,f.color,3.4+.32*Math.sin(time*12))
+   if(f.id===0){
+    const marker=f.point.clone();marker.y=.11
+    coreRing(marker,f.color,8)
+    line(marker,f.point.clone().add(new V(0,7,0)),f.color,.09).life=.13
+   }
+   if(f.delay>0&&!player){
+    line(from,f.point,red,.055).life=.12
+    if([3,4,6,8].includes(f.id))coreRing(base,red,f.type.range)
+   }
+   if(f.id===2||f.id===7)for(let h=0;h<3;h++)coreRing(base.clone().add(new V(0,(time*6+h*3)%9,0)),f.color,3.5)
+  }
+  if(f.delay>0){f.delay-=dt;continue}
+  if(f.n<f.type.pulses&&f.age>=f.n*f.type.interval){
+   corePulse(b,f,from,player);f.n++
+  }
+  f.age+=dt
+  if(f.age>=f.type.pulses*f.type.interval)stopCore(b)
+ }
+}
+function corePulse(owner,f,from,player){
+ const {id,color,type}=f
+ const targets=coreTargets(owner).filter(t=>t.pos.distanceTo(from)<=type.range+1&&openPath(from,t.pos))
+ targets.sort((a,b)=>a.pos.distanceToSquared(from)-b.pos.distanceToSquared(from))
+ function strike(t,damage){
+  if(player)damageBot(t.body,damage)
+  else if(t.body)damageRig(Math.ceil(damage*.42))
+  else{hp=Math.max(0,hp-Math.ceil(damage*.24));hurt=.3}
+ }
+ function beam(end,width=.13,duration=.16){
+  const muzzle=from.clone().add(new V(0,.58,0))
+  line(muzzle,end,color,width).life=duration
+ }
+ if(!f.n)sound(105+id*12,.32)
+ if(id===0){
+  const q=f.point.clone();q.x+=(f.n-1)*1.6
+  line(q.clone().add(new V(0,42,0)),q,color,.4).life=.25
+  detonate(q,false)
+  for(const t of targets)if(t.pos.distanceTo(q)<8)strike(t,38)
+ }else if(id===1){
+  const t=targets[0]
+  if(!t)return
+  beam(t.pos,.085,.09)
+  if(player)strike(t,7)
+  else{
+   const shot=box(scene,...from.toArray(),.18,.18,.6,color,true)
+   shot.lookAt(t.pos);shot.vel=t.pos.clone().sub(from).normalize().multiplyScalar(39)
+   shot.life=2;shot.bolt=shot.titanShell=true;shot.damage=4;effects.push(shot)
+  }
+ }else if(id===2){
+  owner.shield=Math.min(50,owner.shield+18)
+  if(!player)owner.guard.scale.x=owner.shield/25
+ }else if(id===3){
+  for(const t of targets){
+   beam(t.pos,.28,.5);strike(t,42)
+   if(player){cancelCounter(t.body);stopCore(t.body);t.body.stun=time+4;t.body.lock=null}
+   else{cd=Math.max(cd,1.75);notice='WEAPONS DISABLED';noticeTime=1.75;stopCore(rig)}
+  }
+ }else if(id===4){
+  const axis=player?dir():f.axis
+  const side=new V(-axis.z,0,axis.x).normalize().multiplyScalar(6)
+  const q=from.clone().addScaledVector(axis,9)
+  const up=f.n%2?3:-3
+  line(q.clone().add(side).add(new V(0,up,0)),q.clone().sub(side).add(new V(0,-up,0)),color,.42).life=.26
+  for(const t of targets)if(t.pos.clone().sub(from).normalize().dot(axis)>.35)strike(t,48)
+ }else if(id===5||id===10){
+  const start=player?cam.position:from
+  if(id===10&&!player&&targets.length)f.axis.lerp(targets[0].pos.clone().sub(from).normalize(),.12).normalize()
+  const axis=player?dir():f.axis
+  const ray=new T.Raycaster(start,axis,0,type.range)
+  const end=ray.intersectObjects([...walls,...glass,floor],false)[0]?.point||start.clone().addScaledVector(axis,type.range)
+  beam(end,id===5?.48:.29,id===5?.46:.17)
+  for(const t of targets){
+   const along=t.pos.clone().sub(start).dot(axis)
+   if(along>0&&along<=start.distanceTo(end)+1&&ray.ray.distanceToPoint(t.pos)<(t.body&&(t.body.heavy||t.body===rig)?3.3:1.4)){
+    strike(t,id===5?145:8)
+    if(id===10)break
+   }
+  }
+ }else if(id===6){
+  const wave=coreRing(from,color,1)
+  wave.position.y-=owner.boss?6.66:4.72
+  wave.coreWave=true;wave.enemyWave=!player
+  const struck=new Set()
+  let radius=1
+  wave.animate=dt=>{
+   if(!player&&(!bots.includes(owner)||owner.reactor))return true
+   radius+=dt*46;wave.scale.set(radius,radius,1)
+   for(const t of coreTargets(owner)){
+    const dist=Math.hypot(t.pos.x-from.x,t.pos.z-from.z)
+    if(dist>radius||struck.has(t.body))continue
+    struck.add(t.body)
+    const feet=t.body===null?p.y:t.pos.y-(t.body.heavy||t.body===rig?4.85:1)
+    if(Math.abs(feet-wave.position.y)<1.7&&openPath(from,t.pos))strike(t,36)
+   }
+   return radius>=type.range
+  }
+ }else if(id===7){
+  burst(from,color)
+ }else if(id===8){
+  for(const t of targets.slice(0,2)){
+   beam(t.pos,.19,.34);strike(t,10)
+   if(player)rig.armor=hp=Math.min(400,hp+6)
+   else owner.hp=Math.min(owner.maxHP,owner.hp+6)
+   if(!player)owner.bar.scale.x=2*owner.hp/owner.maxHP
+  }
+ }else if(id===9){
+  for(const t of targets.slice(0,5)){
+   const q=t.pos.clone()
+   if(!player)q.copy(f.previous?.get(t.body)||f.point)
+   const apex=q.clone().add(new V(4,16,-3))
+   line(apex,q,color,.25).life=.23
+   line(apex.clone().add(new V(-6,18,5)),apex,color,.18).life=.23
+   burst(q,color)
+   if(q.distanceTo(t.pos)<4)strike(t,24)
+  }
+  if(!player)f.previous=new Map(targets.map(t=>[t.body,t.pos.clone()]))
+ }
 }
 refreshHangar()
 fillLevels(stage()-1)

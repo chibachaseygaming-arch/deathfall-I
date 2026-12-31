@@ -20,7 +20,25 @@ Use WASD to move, M to call your Titan and E to interact. In Sandbox, press 2 to
 
 - Hold W and Space into a low ledge to vault it. Press C on foot to restore up to 20 HP and sprint for 3.2 seconds.
 - U swaps between the automatic VX-32 and the six-shot K-6 rail rifle. Hold J to focus. R reloads on foot.
-- In a Titan, dash with a direction and Shift. Deal damage to charge the core. At 100%, R restores shields and activates six seconds of faster fire and double damage. Sandbox charges the core automatically.
+- In a Titan, dash with a direction and Shift. Deal damage to charge the core. At 100%, press R for your chassis core. C still triggers the standard ability. Sandbox charges the core automatically.
 - Boarding always stays in first person. O switches the exit camera. P toggles the driving camera.
 - Two allied pilots join campaign missions. On levels 3, 6 and 10 of every Mega, return to the dropship after combat and hold its landing zone for two seconds.
 - Triple-tap E for a first-person ejection and launch. The O camera setting applies only to normal exits.
+
+## Titan cores
+
+Active enemy Titans can use the same cores. Watch the warning above your reticle. Freeze enemies with G in Sandbox to pause their cores. Paint Mode disables cores.
+
+| Titan | Core | Effect | Counter |
+|---|---|---|---|
+| Atlas | Barrage | Three blasts at the marked point | leave the mark |
+| Viper | Swarm | Tracking burst of 16 rounds | take cover |
+| Bastion | Citadel | Rebuild shields and cut damage by 75% | wait out armor |
+| Volt | Blackout | Shock and disable nearby weapons | back away |
+| Fang | Crosscut | Three close-range blade sweeps | dash away |
+| Aurora | Skewer | Piercing rail strike through enemies | sidestep |
+| Ruin | Aftershock | Expanding ground shockwaves | jump |
+| Wraith | Ghost | Phase through damage for four seconds | hold fire |
+| Siphon | Bloodlink | Drain nearby armor to repair hull | break contact |
+| Tempest | Thunderhead | Lightning strikes up to five targets | keep moving |
+| Zenith | Daybreak | Steer a sustained cutting beam | strafe |
