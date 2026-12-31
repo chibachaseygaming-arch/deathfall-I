@@ -156,6 +156,7 @@ function updateField(dt){
  if(!fieldPower)returnVolley()
 }
 function reset(){
+ if(jet)leaveJet()
  endRepair()
  endPull()
  resetFront()
@@ -214,6 +215,7 @@ oncontextmenu=e=>e.preventDefault()
 onmousedown=e=>{
  if(free)return
  if(!live||repair||finisher||boarding||leaving||rig?.ram?.lift>0)return
+ if(jet){if(!e.button)fire=true;if(e.button===2&&time>=jet.ready){fireRocket(2);jet.ready=time+1.6}return}
  if(paintMode){if(e.button===0||e.button===2){brush=e.button;paintStroke()}return}
  if(e.button===2&&mech&&!rig.reactor&&fieldPower>.1){catching=true;fire=false;return}
  if(!e.button&&!catching)fire=true
@@ -229,6 +231,12 @@ onmouseup=e=>{if(e.button===brush)stopBrush();if(!e.button)fire=false;if(e.butto
 onkeyup=e=>{keys[e.code]=false;if(free)free.keys[e.code]=false}
 onkeydown=e=>{
  if(!live||repair||finisher||boarding||leaving||e.repeat)return
+ if(!free&&e.code==='Digit5'&&!mech&&!mount&&!rig?.ram){
+  if(jet)leaveJet()
+  else launchJet()
+  return
+ }
+ if(jet&&(!sandbox||!['KeyG','KeyL','Digit0','Digit1','Digit2','Digit3'].includes(e.code))){keys[e.code]=true;return}
  if(sandbox&&e.code==='KeyN'){
   if(free)leaveFreecam()
   else if(!rig?.ram?.throwArm)enterFreecam()
@@ -564,6 +572,90 @@ function move(dt){
  }
  if(hook)line(cam.localToWorld(new V(-.28,-.2,-.5)),hook,gold).life=.001
 }
+let jet=null,airframe
+function buildJet(){
+ const plane=new T.Group(),titanium=0xaac2ce
+ function panel(points,color){
+  const shape=new T.Shape()
+  points.forEach(([x,z],i)=>i?shape.lineTo(x,-z):shape.moveTo(x,-z))
+  shape.closePath()
+  const wing=new T.Mesh(new T.ExtrudeGeometry(shape,{depth:.13,bevelEnabled:false}),new T.MeshLambertMaterial({color}))
+  wing.rotation.x=-Math.PI/2;plane.add(wing);return wing
+ }
+ panel([[0,-5],[-.88,-.6],[-.7,3],[.7,3],[.88,-.6]],titanium)
+ box(plane,0,.22,0,1,.45,5.4,blue)
+ const hood=box(plane,0,.61,-1,.92,.62,2.6,0x12617e)
+ hood.geometry=jointGeo
+ box(plane,0,.48,1.4,.56,.28,2.35,ink)
+ plane.plumes=[]
+ for(const d of [-1,1]){
+  panel([[d*.5,-2.6],[d*5.4,2.1],[d*5.4,2.54],[d*.6,1.96]],titanium)
+  panel([[d*3.3,.15],[d*5.4,2.1],[d*5.4,2.54],[d*4.4,2.47]],blue).position.y=.02
+  panel([[d*.6,1],[d*2.8,3.5],[d*1,3.1]],blue)
+  const fin=panel([[0,0],[1.5,1.38],[1.5,2.1],[0,1.88]],blue)
+  fin.position.set(d,0,1)
+  fin.quaternion.setFromUnitVectors(new V(1,0,0),new V(d*.38,.925,0).normalize()).multiply(new T.Quaternion().setFromAxisAngle(new V(1,0,0),-Math.PI/2))
+  box(plane,d*5.28,.12,2.24,.17,.13,.42,d===1?ice:red,true)
+  box(plane,d*2.5,-.15,.65,.24,.26,2.5,ink)
+  box(plane,d*2.5,-.15,-.6,.18,.18,.2,gold,true)
+  box(plane,d*.98,.1,.5,.82,.75,4.7,ink)
+  box(plane,d*.98,.49,.35,.19,.04,3.9,0xff7226,true)
+  box(plane,d*.98,.1,2.88,.66,.56,.22,ice,true)
+  plane.plumes.push(box(plane,d*.98,.1,3.35,.35,.32,1,0x32bcff,true))
+ }
+ return plane
+}
+function launchJet(){
+ airframe??=buildJet()
+ jet={speed:28,bank:0,ready:0}
+ scene.add(airframe);gun.visible=false;ground=false
+ hook=normal=null;slide=0;carry=false;fire=false
+ p.y=Math.max(9,p.y+5);pitch=.08
+ sound(420,.45);flyJet(0)
+}
+function leaveJet(){
+ scene.remove(airframe);jet=null;gun.visible=true;fire=false
+ ground=false;remount=1;v.y=18;carry=true;jumps=1;grappleGrace=.3
+ cam.position.copy(p);cam.position.y+=1.65
+ cam.rotation.set(pitch,yaw,0,'YXZ')
+ sound(760,.18)
+}
+function flyJet(dt){
+ const turn=Number(!!keys.KeyA)-Number(!!keys.KeyD)
+ yaw+=turn*dt*1.7
+ jet.bank+=(turn*.7-jet.bank)*Math.min(1,dt*5)
+ const boost=slideHeld(),speed=keys.KeyS?0:boost?155:keys.KeyW?95:42
+ jet.speed+=(speed-jet.speed)*Math.min(1,dt*2.6)
+ airframe.rotation.set(pitch,yaw,jet.bank,'YXZ')
+ v.set(0,0,-jet.speed).applyQuaternion(airframe.quaternion)
+ if(keys.Space)v.y+=45
+ if(keys.ControlLeft||keys.ControlRight)v.y-=35
+ const next=p.clone().addScaledVector(v,dt)
+ next.y=T.MathUtils.clamp(next.y,4,290)
+ for(const axis of ['x','z'])next[axis]=T.MathUtils.clamp(next[axis],-993,993)
+ for(const w of walls){
+  if(Math.abs(next.x-w.position.x)<w.scale.x/2+2&&Math.abs(next.z-w.position.z)<w.scale.z/2+2)
+   next.y=Math.max(next.y,w.position.y+w.scale.y/2+2)
+ }
+ p.copy(next);airframe.position.copy(p)
+ for(const flame of airframe.plumes){
+  flame.scale.z=(boost?4:1)+.26*Math.sin(time*54)
+  flame.position.z=2.96+flame.scale.z/2
+ }
+ cam.rotation.set(pitch,yaw,0,'YXZ')
+ cam.position.set(0,3.9,11).applyQuaternion(cam.quaternion).add(p)
+ cam.position.y=Math.max(1,cam.position.y)
+ cam.fov+=((boost?92:74)-cam.fov)*dt*5;cam.updateProjectionMatrix()
+}
+function jetCannon(){
+ cd=.105
+ const impact=aim(fireTargets()),at=impact?.point||cam.position.clone().addScaledVector(dir(),390)
+ for(const d of [-1,1])line(airframe.localToWorld(new V(d*2.5,-.15,-.7)),at,gold,.065)
+ gunshot(.68,.35,cd)
+ const b=impact?.object.unit
+ if(b&&!catchEnemyShots(b,p,2,5)){playerHit(b,10);hit=.12}
+ if(glass.includes(impact?.object))breakPane(impact.object)
+}
 function tick(dt){
  if(repair){advanceRepair(dt/gameRate());return}
  if(finisher){advanceFinisher(dt);return}
@@ -576,10 +668,11 @@ function tick(dt){
  if(mech&&taps&&(tapRemaining-=dt/gameRate())<=0){beginExit();return}
  updateRig(dt)
  if(reload&&(reload=Math.max(0,reload-dt))===0)ammo=capacity()
- if(!mount)move(dt)
+ if(jet)flyJet(dt)
+ else if(!mount)move(dt)
  updateField(dt)
  updateCores(dt)
- batteryTick(dt)
+ if(!jet)batteryTick(dt)
  if(repair)return
  if(mech)walkCycle+=dt*8
  const speed=mount?0:Math.round(p.distanceTo(lastPos)*3.6/dt)
@@ -615,7 +708,7 @@ function tick(dt){
  if(!mech&&hp<=0)return finish('SIGNAL LOST')
  updateReactors(dt)
  if(finisher)return
- if(!mount&&!(mech&&rig.reactor)&&!strike&&!(rig?.ram?.lift>0)&&fire&&cd<=0&&!reload)shoot()
+ if(!mount&&!(mech&&rig.reactor)&&!strike&&!(rig?.ram?.lift>0)&&fire&&cd<=0&&!reload){if(jet)jetCannon();else shoot()}
  updateRelay(dt)
  updateFront(dt)
  if(!sandbox&&!bots.length){
@@ -653,6 +746,11 @@ function tick(dt){
  $('left').innerHTML='<strong>'+hp+'</strong> '+(mech?'HP • '+rig.shield+' SH':'HP')+' &nbsp; <b>'+rigLabel()+'</b>'
  $('right').innerHTML=mech?kitHud():reload?'RELOADING':(launchNames[launcher]||(rail?'K-6':'VX-32'))+' &nbsp; <strong>'+(sandbox?'∞':ammo)+'</strong>'+(sandbox?'':' / '+capacity())
  $('hint').textContent=(mount||hook?.walker?batteryHint():pilotHint()||batteryHint())||(bots.some(b=>!b.frozen&&b.lock)?'⚠ CANNON LOCK — MOVE':delay?'NEXT WAVE IN '+Math.ceil(delay):hook?'GRAPPLE':normal?'WALL RUN':slide>0?mech?'DASH':'SLIDE':'')
+ if(jet){
+  $('gear').textContent='KITE  /  ALT '+Math.round(p.y)+' m  /  LMB CANNON'
+  $('right').textContent='RMB MISSILE '+(jet.ready<=time?'READY':(jet.ready-time).toFixed(1)+'s')
+  $('hint').textContent='W THROTTLE   S BRAKE   A/D BANK   SHIFT BOOST   SPACE/CTRL ALTITUDE   5 EJECT'
+ }
 }
 let last=performance.now()
 function frame(now){
@@ -3716,7 +3814,7 @@ function seekerTarget(){
  return best
 }
 function updateSeeker(){
- const b=live&&launcher===2&&!mech&&!mount&&!free&&!repair&&!finisher&&!boarding&&!leaving&&!rig?.ram?seekerTarget():null
+ const b=live&&(jet||launcher===2)&&!mech&&!mount&&!free&&!repair&&!finisher&&!boarding&&!leaving&&!rig?.ram?seekerTarget():null
  lockBox.hidden=!b
  if(!b){seekerLock=null;return}
  if(ac&&(b!==seekerLock||ac.currentTime>=nextPing)){
@@ -3740,7 +3838,7 @@ function updateSeeker(){
 function fireRocket(kind){
  const color=launchColors[kind],damage=kind===1?110:78
  cd=kind===1?1.12:.74
- if(!sandbox&&!--ammo)reload=1.65
+ if(!jet&&!sandbox&&!--ammo)reload=1.65
  sound(95,.32);gunshot(.82,.55,cd)
  const rocket=new T.Group(),heading=dir(),origin=cam.position.clone()
  const target=kind===2?seekerTarget():null
