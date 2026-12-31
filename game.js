@@ -156,6 +156,7 @@ function updateField(dt){
  if(!fieldPower)returnVolley()
 }
 function reset(){
+ endPull()
  resetFront()
  stopField();fieldPower=1;wallGrace=kickTime=0;kickNormal=null
  leaveFreecam()
@@ -912,6 +913,15 @@ function armHeavy(b,i){
  b.cell=box(b,0,1.33,-.57,.62,.48,.6,gold,true);b.cell.unit=b
  for(let x of [-.23,.23])box(b.cell,x/.62,0,0,.13,1.08,1.06,ink)
  b.core=box(b,0,.1,.75,.4,.35,.1,red,true);b.core.unit=b
+ // Carry handles are part of the removable pack.
+ for(const side of [-1,1]){
+  for(const z of [-.25,.25])box(b.cell,side*.36,.64,z,.09,.29,.09,steel)
+  box(b.cell,side*.36,.78,0,.1,.105,.61,trim)
+  for(const z of [-.24,.24])box(b.cell,side*.36,.78,z,.11,.115,.045,ice,true)
+ }
+ box(b.cell,0,.51,0,.43,.04,.65,bezel)
+ for(let i=-1;i<=1;i++)box(b.cell,0,.54,i*.16,.28,.026,.08,gold,true)
+ box(b,0,1.085,-.57,.68,.05,.64,bezel)
  styleChassis(b,sandbox?(enemyStyle++%11):[2,4,7,6,3,5,1,8,9,10][(mission()+i*3)%10],true)
 }
 const counterRing=new T.RingGeometry(.94,1,48)
@@ -1029,7 +1039,86 @@ function heavyAI(b,dt){
  gunshot(.68,.22);b.timer=b.boss?1.95:3.6-wave*.3;b.lock=null
 }
 
+let extraction=null
+function beginPull(b){
+ const root=new T.Group();b.add(root)
+ const arms=[]
+ for(const side of [-1,1]){
+  const hand=new T.Group();root.add(hand)
+  const glove=0x253043
+  box(hand,0,.052,0,.106,.076,.154,glove)
+  box(hand,0,.095,0,.088,.018,.112,steel)
+  box(hand,0,.105,.026,.064,.008,.013,ice,true)
+  const fingers=[]
+  for(let i=0;i<4;i++){
+   const knuckle=new T.Group();hand.add(knuckle)
+   knuckle.position.set(-side*.042,.05,(i-1.5)*.037)
+   box(knuckle,0,-.041,0,.033,.083,.031,glove)
+   box(knuckle,side*.015,-.085,0,.057,.031,.03,bezel)
+   box(knuckle,0,.005,0,.035,.019,.032,steel)
+   fingers.push(knuckle)
+  }
+  const thumb=box(hand,side*.052,.006,-.04,.036,.104,.048,bezel)
+  const arm=box(root,0,0,0,.12,.125,1,glove)
+  const cuff=box(root,0,0,0,.137,.142,.05,bezel)
+  const band=box(root,0,0,0,.14,.145,.013,ice,true)
+  arms.push({hand,side,fingers,thumb,arm,cuff,band})
+ }
+ const hidden=[b.bar,b.guard,b.badge].filter(m=>m?.visible)
+ for(const m of hidden)m.visible=false
+ extraction={b,root,arms,hidden,base:b.cell.position.clone(),pose:0}
+}
+function endPull(){
+ if(!extraction)return
+ const {b,root,base,hidden}=extraction
+ root.removeFromParent()
+ b.cell.position.copy(base);b.cell.rotation.set(0,0,0)
+ for(const m of hidden)m.visible=true
+ extraction=null
+}
+function animatePull(dt){
+ if(!extraction)beginPull(mount)
+ const state=extraction,{base,b,arms}=state
+ const previous=state.pose
+ const t=state.pose=keys.KeyE?pull/.85:Math.max(0,previous-dt*4.5)
+ const ease=(a,c)=>T.MathUtils.smoothstep(t,a,c)
+ const reach=ease(0,.32),grip=ease(.21,.41),lift=ease(.43,.94)
+ if(previous<.35&&t>=.35)sound(240,.095)
+ if(previous<.58&&t>=.58){
+  sound(115,.23)
+  const at=b.localToWorld(base.clone())
+  for(let n=0;n<10;n++)ember(at,new V().randomDirection().multiplyScalar(3),.046,.26)
+ }
+ const pack=b.cell
+ pack.position.copy(base);pack.position.y+=.72*lift
+ pack.position.z-=.06*lift
+ pack.rotation.y=.22*Math.sin(Math.PI*ease(.31,.66))
+ pack.rotation.x=-.17*lift
+ pack.updateMatrix()
+ for(const {side,hand,fingers,thumb,arm,cuff,band} of arms){
+  const target=new V(side*.36,.78,0).applyMatrix4(pack.matrix)
+  const elbow=base.clone().add(new V(side*.61,.17+.33*lift,-1.14))
+  hand.position.lerpVectors(elbow,target,reach)
+  hand.quaternion.copy(pack.quaternion)
+  hand.rotation.z=side*(1-reach)*.5
+  fingers.forEach((finger,i)=>finger.rotation.z=-side*(1.18+i*.06)*(1-grip))
+  thumb.rotation.z=side*.86*(1-grip)
+  const wrist=hand.position.clone().add(new V(side*.038,.05,-.058))
+  arm.position.lerpVectors(elbow,wrist,.5);arm.scale.z=elbow.distanceTo(wrist)
+  arm.quaternion.setFromUnitVectors(new V(0,0,1),wrist.clone().sub(elbow).normalize())
+  cuff.position.lerpVectors(elbow,wrist,.88);band.position.lerpVectors(elbow,wrist,.81)
+  cuff.quaternion.copy(arm.quaternion);band.quaternion.copy(arm.quaternion)
+ }
+ state.root.visible=t>.01
+ const top=b.localToWorld(base.clone())
+ p.copy(top);p.y+=.42
+ const unit=b.scale.y/2.1
+ cam.position.copy(top).add(new V(0,2.06+.91*lift,-1.75-.65*lift).multiplyScalar(unit).applyQuaternion(b.quaternion))
+ cam.lookAt(pack.getWorldPosition(new V()).add(new V(0,(.47-.49*lift)*unit,0)))
+ cam.rotateZ(.035*Math.sin(Math.PI*ease(.32,.66)))
+}
 function dismount(){
+ endPull()
  mount=null;pull=0;remount=.85;gun.visible=true
  v.set(-Math.sin(yaw)*8,8,-Math.cos(yaw)*8);jumps=1;ground=false
  cam.rotation.set(pitch,yaw,0,'YXZ')
@@ -1058,20 +1147,21 @@ function batteryTick(dt){
   }
  }
  if(!mount)return
- let top=mount.cell.getWorldPosition(new V())
- p.copy(top);p.y+=.42
- cam.position.copy(top).add(new V(0,1.55,-1.28).applyQuaternion(mount.quaternion))
- cam.lookAt(top)
- pull=keys.KeyE?pull+dt:0
- if(pull>=.85){
-  const victim=mount
-  victim.remove(victim.cell);if(victim.hitParts)victim.hitParts=victim.hitParts.filter(m=>m!==victim.cell);victim.cell.visible=false
+ if(!bots.includes(mount)){dismount();return}
+ if(keys.KeyE)pull=Math.min(.85,pull+dt)
+ else pull=Math.max(0,pull-dt*3.825)
+ animatePull(dt)
+ if(pull>=.85&&keys.KeyE){
+  const victim=mount,top=victim.cell.getWorldPosition(new V())
+  const packParts=new Set()
+  victim.cell.traverse(m=>packParts.add(m))
+  victim.remove(victim.cell);victim.hitParts=victim.hitParts.filter(m=>!packParts.has(m));victim.cell.visible=false
   cell=true;burst(top,gold);sound(800,.3);dismount()
   damageBot(victim,12)
  }
 }
 function batteryHint(){
- if(mount)return 'HOLD E  •  REMOVE BATTERY  '+Math.floor(100*pull/.85)+'%     SPACE  •  JUMP OFF'
+ if(mount)return 'HOLD E  •  '+(pull<.3?'GRAB BATTERY ':pull<.48?'UNLOCK ':'PULL FREE ')+Math.floor(100*pull/.85)+'%     SPACE  •  JUMP OFF'
  if(hook?.walker)return 'GRAPPLE LOCKED  •  HOLD RMB TO MOUNT'
  if(noticeTime>0)return notice
  if(cell&&!mech&&(!rig||rig.armor<400))return rig?'BRING BATTERY TO YOUR MECH':'BATTERY STORED  •  CALL YOUR MECH'
