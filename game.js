@@ -386,8 +386,9 @@ function damageBot(b,amount,disableEjection=false,blastOrigin=null){
  if(b.heavy&&!b.frozen&&!disableEjection)ejectPilot(b)
  if(b.loot&&!cell){cell=true;notice='BATTERY RECOVERED';noticeTime=2}
  remove(bots,b);kills++
- if(blastOrigin)blastWreck(b,blastOrigin)
- else if(b.heavy||b.bandit)detonate(b.position,true)
+ if(b.bandit)crashBandit(b,blastOrigin)
+ else if(blastOrigin)blastWreck(b,blastOrigin)
+ else if(b.heavy)detonate(b.position,true)
  else if(b.pilot){scatterSuit(b);sound(65,.32)}
  else launchWreck(b)
  if(!rig)charge=Math.min(100,charge+25)
@@ -1987,6 +1988,45 @@ function chargeWalker(dt){
 
 
 
+function crashBandit(b,origin){
+ const velocity=b.heading.clone().multiplyScalar(52)
+ velocity.y=T.MathUtils.clamp(velocity.y,-8,6)
+ if(origin)velocity.addScaledVector(b.position.clone().sub(origin).normalize(),32)
+ const spin=b.side*(1.35+Math.random()*.7)
+ let trail=0
+ b.bar.visible=false;b.wreck=true
+ for(const plume of b.plumes)plume.visible=false
+ scene.add(b);effects.push(b)
+ sound(570,1.35)
+ b.animate=dt=>{
+  velocity.multiplyScalar(Math.exp(-.17*dt));velocity.y-=25*dt
+  const q=b.position
+  q.addScaledVector(velocity,dt)
+  for(const axis of ['x','z'])if(Math.abs(q[axis])>arenaEdge-5){
+   q[axis]=Math.sign(q[axis])*(arenaEdge-5);velocity[axis]*=-.3
+  }
+  b.rotation.order='YXZ'
+  b.rotation.x+=(Math.atan2(velocity.y,Math.hypot(velocity.x,velocity.z))-b.rotation.x)*Math.min(1,dt*4)
+  b.rotation.z+=spin*dt
+  // Check the nose, fuselage and both wing tips as the wreck rolls.
+  for(const point of [new V(0,0,-5),new V(),new V(-5,0,2),new V(5,0,2)]){
+   point.applyQuaternion(b.quaternion).add(q)
+   const obstacle=point.y>0&&[...walls,...glass].find(w=>Math.abs(point.x-w.position.x)<=w.scale.x/2+.35&&Math.abs(point.z-w.position.z)<=w.scale.z/2+.35&&Math.abs(point.y-w.position.y)<=w.scale.y/2+.35)
+   if(point.y>0&&!obstacle)continue
+   if(obstacle?.built)fracture(obstacle.built,point,6,false)
+   else if(glass.includes(obstacle))breakPane(obstacle)
+   point.y=Math.max(0,point.y)
+   detonate(point,true);return true
+  }
+  if((trail-=dt)<=0){
+   trail=.032
+   const engine=new V(b.side,0,2.6).applyQuaternion(b.quaternion).add(q)
+   ember(engine,new V(0,3,0),1.55,.44)
+   ember(engine,new V().randomDirection().multiplyScalar(6),.55,.6)
+   ember(engine,new V(.6,3,0),1.75,1.65,true)
+  }
+ }
+}
 function spawnBandit(){
  const b=buildJet(),n=bots.filter(o=>o.bandit).length
  b.bandit=true;b.frozen=sandboxFrozen;b.hp=b.maxHP=100
@@ -2073,7 +2113,7 @@ function sandboxTarget(type){
   if(mount)dismount()
   if(hook?.walker)hook=null
   while(bots.length)remove(bots,bots[0])
-  for(const o of [...effects])if(o.bolt)remove(effects,o)
+  for(const o of [...effects])if(o.bolt||o.bandit)remove(effects,o)
   notice='TARGETS CLEARED';noticeTime=1
   return
  }
@@ -3946,7 +3986,8 @@ function fireRocket(kind){
   const obj=impact.object,at=impact.point
   if(obj.unit&&catchEnemyShots(obj.unit,origin,1,damage))return true
   if(glass.includes(obj))breakPane(obj)
-  detonate(at,false)
+  if(obj.unit?.bandit)burst(at,0xff7620)
+  else detonate(at,false)
   for(const b of [...bots]){
    const d=b.position.distanceTo(at)
    if(b!==obj.unit&&(d>=6||!openPath(from,b.position)))continue
