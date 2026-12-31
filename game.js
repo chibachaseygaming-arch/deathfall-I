@@ -384,7 +384,7 @@ function shoot(){
  if(powered&&selected===8)hp=Math.min(400,hp+3)
 
  if(!b.reactor&&!rig?.cast&&b.cast?.id!==7)core=Math.min(100,core+Math.min(22,damage*2))
- damageBot(b,damage)
+ damageBot(b,a?.object===b.socket&&b.socket ? damage*2 : damage)
  }
  if(mech&&a){
   if(a.object.built)fracture(a.object.built,at,Math.min(6,2.3+k.damage*.18),false)
@@ -1249,7 +1249,12 @@ function advanceGrenade(dt){
  g.rotation.x=arc*Math.PI*2
  if(t<1)return
  const at=g.getWorldPosition(new V())
- dismount()
+ if(b.cell.visible)dismount()
+ else{
+  g.removeFromParent()
+  extraction.grenade=null
+  extraction.elapsed=0
+ }
  detonate(at,false);damageBot(b,100)
  notice='GRENADE DETONATED';noticeTime=1.4
 }
@@ -1275,20 +1280,27 @@ function batteryTick(dt){
  if(pull>=.85||(keys.KeyE&&!cell&&mount.cell.visible&&!extraction?.grenade))pull=Math.min(.85,pull+dt)
  else pull=Math.max(0,pull-dt*3.825)
  animatePull(dt)
+ if(!mount.cell.visible&&keys.KeyR&&!extraction.grenade)throwMountedGrenade()
  if(extraction.grenade){advanceGrenade(dt);return}
  if(extraction.release>=.94){
   const victim=mount,top=victim.cell.getWorldPosition(new V())
   const packParts=new Set()
   victim.cell.traverse(m=>packParts.add(m))
   victim.remove(victim.cell);victim.hitParts=victim.hitParts.filter(m=>!packParts.has(m));victim.cell.visible=false
-  cell=true;notice='BATTERY STOLEN • +120 REPAIR AVAILABLE';noticeTime=2;burst(top,gold);sound(800,.3);dismount()
+  cell=true;notice='BATTERY STOLEN • +120 REPAIR AVAILABLE';noticeTime=2;burst(top,gold);sound(800,.3)
+  endPull();pull=0
+  const slot=victim.cell.position
+  victim.socket=box(victim,slot.x,slot.y,slot.z,.58,.16,.56,0xff5015,true)
+  victim.socket.unit=victim;victim.hitParts.push(victim.socket)
+  for(const x of [-.19,0,.19])box(victim.socket,x/.58,.52,0,.16,.06,.8,ink)
   damageBot(victim,12)
  }
 }
 function batteryHint(){
  if(mount&&pull>=.85)return 'BATTERY UNLOCKED  •  PULLING FREE'
+ if(mount&&!mount.cell.visible)return 'EXPOSED  |  HOLD R TO BOMB  |  SPACE TO JUMP OFF  |  '+Math.ceil(mount.hp+mount.shield)+' HP + SHIELD'
  if(mount&&extraction?.grenade)return 'GRENADE ARMED'
- if(mount&&(cell||!mount.cell.visible))return 'R  •  THROW GRENADE     SPACE  •  JUMP OFF'
+ if(mount&&cell)return 'R  •  THROW GRENADE     SPACE  •  JUMP OFF'
  if(mount)return 'R  •  GRENADE     HOLD E  •  '+(pull<.42?'GRAB BATTERY ':'UNLOCK BATTERY ')+Math.floor(100*pull/.85)+'%     SPACE  •  JUMP OFF'
  if(hook?.walker)return 'GRAPPLE LOCKED  •  HOLD RMB TO MOUNT'
  if(noticeTime>0)return notice
