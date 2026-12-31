@@ -261,7 +261,7 @@ onkeydown=e=>{
  keys[e.code]=true
  if(sandbox&&/^Digit[0123]$/.test(e.code)){sandboxTarget(Number(e.code.slice(-1)));return}
  if(mech&&rig.reactor&&e.code!=='KeyE'&&e.code!=='KeyP')return
- if(e.code==='KeyO'){firstBoard=!firstBoard;notice=firstBoard?'BOARDING • FIRST PERSON':'BOARDING • EXTERIOR';noticeTime=2;return}
+ if(e.code==='KeyO'){firstExit=!firstExit;notice=firstExit?'EXIT • FIRST PERSON':'EXIT • EXTERIOR';noticeTime=2;return}
  if(!mount&&!mech&&e.code==='KeyU'&&!reload){
   mags[rail?1:0]=ammo;rail=!rail;ammo=mags[rail?1:0];weapon(false);cd=.24;sound(420);return
  }
@@ -621,8 +621,8 @@ function frame(now){
   if(finisher||boarding||leaving||rig?.ram)stopBrush()
   else paintStroke()
  }
- const transfer=rig?.ram?.throwArm||leaving||(!boarding?.sealed&&boarding?.pickup)
- const view=free?flyCamera(cameraDelta):finisher?finisher.camera:transfer?transferCamera(transfer):drivingView()
+ const transfer=rig?.ram?.throwArm||leaving
+ const view=free?flyCamera(cameraDelta):finisher?finisher.camera:boarding?cam:transfer?transferCamera(transfer):drivingView()
  if(transfer||view===cam){
   outside=false
   $('cross').style.left=$('cross').style.top='50%'
@@ -727,7 +727,9 @@ function board(){
  const offset=cam.position.clone().sub(base)
  const facing=Math.atan2(-offset.x,-offset.z)
  const pickup=makePilotArm(base,facing,Math.hypot(offset.x,offset.z))
- boarding={elapsed:0,pickup,sealed:false}
+ chase=outside=false
+ pickup.rider.visible=false
+ boarding={elapsed:0,pickup,sealed:false,startView:cam.quaternion.clone(),startEye:cam.position.clone()}
  rig.rotation.y=facing+Math.PI
  rig.limbs[0].arm.visible=false
  fire=false;gun.visible=false;keys={};carry=false;launchTime=0;poseTransfer(pickup,3.02)
@@ -1840,8 +1842,8 @@ function embark(dt){
    rig.visible=false;entry.sealed=true;rig.hatchOpen=false;poseHatch(rig,0);pitch=0;yaw=a.facing;sound(85,.32)
   }
   const sit=ease(3.02,3.72)
-  cam.position.copy(p);cam.position.y+=7.1+.32*(1-sit)
-  cam.rotation.set(-.3*(1-sit),yaw,.025*(1-sit),'YXZ')
+  cam.position.copy(p).addScaledVector(new V(-Math.sin(yaw),0,-Math.cos(yaw)),.7*(1-sit));cam.position.y+=5.15+1.95*sit
+  cam.rotation.set(-.16*(1-sit),yaw,.025*Math.sin(Math.PI*sit),'YXZ')
   gun.visible=true
   if(t>=3.82){
    boarding=null;keys={};gun.visible=true;ground=true
@@ -2156,7 +2158,12 @@ function poseTransfer(a,t){
  yaw=a.facing-Math.PI*turn
  pitch=-.16-.96*ease(.25,.79)+1.12*ease(.86,1.91)-.44*ease(1.94,2.34)+.67*ease(2.42,3.02)
  cam.rotation.set(pitch,yaw,.04*Math.sin(turn*Math.PI),'YXZ')
- if(boarding)return
+ if(boarding){
+  const blend=T.MathUtils.smoothstep(boarding.elapsed,0,.42)
+  cam.quaternion.slerp(boarding.startView,1-blend)
+  cam.position.lerp(boarding.startEye,1-blend)
+  return
+ }
  if(close===1&&!a.held){a.held=true;sound(94,.19)}
  if(release>0&&!a.released){a.released=true;sound(150,.23)}
 }
@@ -2192,7 +2199,7 @@ function makePilotArm(base,facing,reach){
 // The transfer camera is independent of the pilot's gameplay camera and landing position.
 const exteriorCam=new T.PerspectiveCamera(49,1,.04,4000)
 function transferCamera(a){
- if(firstBoard&&!a.throwing){a.rider.visible=false;return cam}
+ if(firstExit&&!a.throwing){a.rider.visible=false;return cam}
  const focus=a.arm.localToWorld(new V(0,2.65+.48*a.rider.position.y,-a.reach*.43))
  if(a.throwing)focus.lerp(a.arm.localToWorld(a.rider.position.clone()),.46)
  const candidates=a.throwing?[[9,6,-9],[-9,6,-9],[5,5,-13],[-5,6,-13],[0,10,-14]]:[[-4.6,4.2,-10.8],[4.6,4.2,-10.8],[0,4,-12],[-7,6,-8],[7,6,-8],[0,10,-8]]
@@ -3316,7 +3323,7 @@ function flyCamera(dt){
 }
 
 // Frontline systems
-let liftOffset=0,rail=false,mags=[32,6],lean=0,surgeEnd=0,surgeReady=0,firstBoard=true,core=0,coreEnd=0
+let liftOffset=0,rail=false,mags=[32,6],lean=0,surgeEnd=0,surgeReady=0,firstExit=true,core=0,coreEnd=0
 const squad=[],stationSkins=[]
 const orders=['Cut through the timber line.','Break the polar blockade.','Secure the orbital docks.','Clear the red basin.','Take back the freight district.','Breach the elevated city.','Destroy the caldera guard.','Sweep the ruined outpost.','Secure the crystal fields.','End the siege at midnight.']
 const needsEvac=()=>[3,6,10].includes(stage())
