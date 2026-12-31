@@ -215,7 +215,7 @@ oncontextmenu=e=>e.preventDefault()
 onmousedown=e=>{
  if(free)return
  if(!live||repair||finisher||boarding||leaving||rig?.ram?.lift>0)return
- if(jet){if(!e.button)fire=true;if(e.button===2&&time>=jet.ready){fireRocket(2);jet.ready=time+1.6}return}
+ if(jet){if(!e.button)fire=true;if(e.button===2&&time>=jet.ready){fireRocket(2);jet.missile=time;jet.ready=time+1.6}return}
  if(paintMode){if(e.button===0||e.button===2){brush=e.button;paintStroke()}return}
  if(e.button===2&&mech&&!rig.reactor&&fieldPower>.1){catching=true;fire=false;return}
  if(!e.button&&!catching)fire=true
@@ -608,6 +608,65 @@ function buildJet(){
  return plane
 }
 let flightDeck
+function flightControls(deck){
+ const rubber=0x101925,cloth=0x354357,plate=0x889ca9
+ function control(side){
+  const right=side>0,accent=right?ice:0xff9e36
+  const grip=new T.Group();deck.add(grip)
+  grip.scale.set(.79*side,.9,.85)
+  box(grip,0,-.17,0,.062,.37,.065,rubber)
+  box(grip,0,-.11,0,.092,.038,.086,plate)
+  box(grip,0,.077,0,right?.105:.165,.082,.085,rubber)
+  box(grip,0,.119,0,right?.092:.15,.012,.075,plate)
+  box(grip,.024,.086,.046,.034,.016,.01,accent,true)
+  const button=box(grip,-.025,.086,.048,.03,.03,.015,right?red:gold,true)
+  const palm=new T.Group();grip.add(palm)
+  palm.position.set(.038,-.017,.045)
+  box(palm,.007,0,0,.105,.14,.068,cloth)
+  box(palm,.008,-.008,.037,.091,.092,.02,rubber)
+  box(palm,.008,-.004,.05,.074,.069,.013,plate)
+  for(let i=-1;i<=1;i++)box(palm,.008,i*.014,.058,.049,.005,.004,cloth)
+  const fingers=[]
+  for(let i=0;i<4;i++){
+   const finger=new T.Group();palm.add(finger);fingers.push(finger)
+   finger.position.set(.043,.055-i*.032,-.006)
+   box(finger,0,0,-.032,.04,.029,.079,cloth)
+   box(finger,-.036,0,-.07,.099,.028,.034,rubber)
+   box(finger,0,0,.011,.033,.025,.022,plate)
+  }
+  const thumb=new T.Group();palm.add(thumb);thumb.position.set(-.034,.011,.014)
+  box(thumb,-.024,.022,0,.039,.064,.041,cloth).rotation.z=.74
+  box(thumb,-.046,.063,0,.037,.054,.039,rubber)
+  box(thumb,-.046,.067,.021,.027,.033,.008,plate)
+  const sleeve=new T.Group();palm.add(sleeve)
+  sleeve.position.set(.019,-.065,0);sleeve.rotation.z=.48;sleeve.rotation.x=-.28
+  box(sleeve,0,-.186,0,.147,.32,.125,cloth)
+  box(sleeve,0,-.038,0,.14,.065,.12,rubber)
+  box(sleeve,0,-.048,0,.144,.01,.123,accent,true)
+  box(sleeve,0,-.15,.061,.113,.116,.018,plate)
+  return {grip,thumb,button,trigger:fingers[0]}
+ }
+ const stick=control(1),throttle=control(-1)
+ return (dt,turn)=>{
+  const ease=1-Math.exp(-14*dt)
+  const mouseX=T.MathUtils.clamp(((jet.lastYaw??yaw)-yaw)*10,-1,1)
+  const mouseY=T.MathUtils.clamp((pitch-(jet.lastPitch??pitch))*12,-1,1)
+  jet.lastYaw=yaw;jet.lastPitch=pitch
+  jet.rollInput+=((mouseX-turn)*.85-jet.rollInput)*ease
+  jet.pullInput+=(mouseY-jet.pullInput)*ease
+  const kick=Math.max(0,1-(time-jet.shot)/.1)
+  const launch=Math.max(0,1-(time-jet.missile)/.36)
+  const power=jet.speed/155
+  stick.grip.position.set(.358+.036*jet.rollInput,-.345+.038*kick-.025*jet.pullInput,-.6+.03*jet.pullInput+.018*launch)
+  stick.grip.rotation.set(.04+.39*jet.pullInput+.17*kick,0,-.16-.34*jet.rollInput)
+  stick.trigger.rotation.y=.63*kick
+  stick.trigger.position.y=.055-.014*kick
+  stick.thumb.rotation.z=-.31*launch
+  stick.button.position.z=.048-.012*launch
+  throttle.grip.position.set(-.37,-.352+.038*power,-.59-.04*power)
+  throttle.grip.rotation.set(.35-.62*power,0,.2-.08*jet.rollInput)
+ }
+}
 function buildFlightDeck(){
  const deck=new T.Group(),shell=0x192736,rim=0x495d6b,black=0x08121c
  cam.add(deck)
@@ -653,11 +712,12 @@ function buildFlightDeck(){
   }
   texture.needsUpdate=true
  }
+ deck.controls=flightControls(deck)
  return deck
 }
 function launchJet(){
  airframe??=buildJet()
- jet={speed:28,bank:0,ready:0}
+ jet={speed:28,bank:0,ready:0,rollInput:0,pullInput:0,shot:-1,missile:-1}
  flightDeck??=buildFlightDeck();flightDeck.visible=true;$('hud').classList.add('flying');airframe.visible=false;scene.add(airframe);gun.visible=false;ground=false
  hook=normal=null;slide=0;carry=false;fire=false
  p.y=Math.max(9,p.y+5);pitch=.08
@@ -695,12 +755,14 @@ function flyJet(dt){
  cam.quaternion.copy(airframe.quaternion)
  cam.position.set(0,.89,-1).applyQuaternion(cam.quaternion).add(p)
  const half=Math.tan(cam.fov*Math.PI/360)
+ flightDeck.controls(dt,turn)
  flightDeck.scale.set(half*cam.aspect,half,1)
  if(!jet.refreshAt||time>=jet.refreshAt){flightDeck.refresh();jet.refreshAt=time+.05}
  cam.position.y=Math.max(1,cam.position.y)
  cam.fov+=((boost?92:74)-cam.fov)*dt*5;cam.updateProjectionMatrix()
 }
 function jetCannon(){
+ jet.shot=time
  cd=.105
  const impact=aim(fireTargets()),at=impact?.point||cam.position.clone().addScaledVector(dir(),390)
  for(const d of [-1,1])line(airframe.localToWorld(new V(d*2.5,-.15,-.7)),at,gold,.065)

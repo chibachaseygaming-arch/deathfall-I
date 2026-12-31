@@ -45,7 +45,10 @@ select{background:#191c32;color:#fff;border:1px solid #8c94ad;padding:9px;font:b
 #menu #start{background:#e0ff50}
 #menu #dev{background:#163446}
 #hud.flying #meter,#hud.flying #task{display:none}
-#hud.flying #hint{top:74%;font-size:clamp(8px,1.12vw,14px)}
+#hud.flying #left,#hud.flying #right{bottom:1%;padding:4px 8px;font-size:11px}
+#hud.flying #left strong{font-size:16px}
+#hud.flying #gear{display:none}
+#hud.flying #hint{top:66%;font-size:clamp(8px,1.12vw,14px)}
 </style>
 <div id=seal></div><div id=hud hidden><canvas id=radar width=280 height=280></canvas><div id=gear></div><div id=radio></div><div id=meter><strong id=speed>0</strong> KM/H<i id=gauge></i></div><div id=task></div><div id=top></div><div id=cross>+</div><div id=hint></div><div id=left></div><div id=right></div></div>
 <div id=menu><b id=status>01 / ROOFTOP SURVIVAL</b><h1>DEATH<br><em>FALL</em></h1>
@@ -57,7 +60,7 @@ select{background:#191c32;color:#fff;border:1px solid #8c94ad;padding:9px;font:b
 <b>TITAN</b> &nbsp; RMB catch &amp; return · C ability · R core · Q repel · Shift dash<br>
 <b>E</b> hatch / board / exit · E ×3 launch · P camera · O exit view<br>
 <b>LMB</b> shoot · <b>F</b> melee / execute · Esc pause</p></div>
-<script src=three.js></script><script src=combat-audio.js></script><script src="game.js?v=kite-pov-1"></script>
+<script src=three.js></script><script src=combat-audio.js></script><script src="game.js?v=kite-hands-1"></script>
 
 
 
