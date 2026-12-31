@@ -49,8 +49,10 @@ select{background:#191c32;color:#fff;border:1px solid #8c94ad;padding:9px;font:b
 #hud.flying #left strong{font-size:16px}
 #hud.flying #gear{display:none}
 #hud.flying #hint{top:66%;font-size:clamp(8px,1.12vw,14px)}
+#stunt{position:absolute;z-index:10;top:29%;left:50%;padding:.06em .45em;color:#efff63;background:linear-gradient(90deg,transparent,#071b2fed 20% 80%,transparent);font:italic 1000 clamp(28px,6vw,94px)/1.1 Arial;letter-spacing:.06em;text-shadow:0 .05em #135067,0 0 .4em #23e7ff77}
+#stunt:after{content:"";display:block;margin:.06em auto;width:78%;height:3px;background:#66efff;box-shadow:0 0 13px cyan}
 </style>
-<div id=seal></div><div id=hud hidden><canvas id=radar width=280 height=280></canvas><div id=gear></div><div id=radio></div><div id=meter><strong id=speed>0</strong> KM/H<i id=gauge></i></div><div id=task></div><div id=top></div><div id=cross>+</div><div id=hint></div><div id=left></div><div id=right></div></div>
+<div id=seal></div><div id=hud hidden><div id=stunt hidden>RENDEZOOK</div><canvas id=radar width=280 height=280></canvas><div id=gear></div><div id=radio></div><div id=meter><strong id=speed>0</strong> KM/H<i id=gauge></i></div><div id=task></div><div id=top></div><div id=cross>+</div><div id=hint></div><div id=left></div><div id=right></div></div>
 <div id=menu><b id=status>01 / ROOFTOP SURVIVAL</b><h1>DEATH<br><em>FALL</em></h1>
 <div id=campaign><select aria-label="Mega mission" id=mega></select><select aria-label="Level" id=level></select></div><div id=hangar><select aria-label="Mech loadout" id=loadout></select> <b id=spec></b></div><p id=brief>Dodge red cannon lasers. Survive three waves.<br>Call your mech, press E to open, then E to enter.<br>On foot, your mech follows you and fires automatically.<br>Enemy pilots can steal your battery. Press <b>Q</b> to repel them.</p>
 <div id=actions><button id=start>DEPLOY &nbsp; ↗</button><button id=dev>Sandbox</button><button id=home hidden>MAIN MENU</button></div>
@@ -60,7 +62,7 @@ select{background:#191c32;color:#fff;border:1px solid #8c94ad;padding:9px;font:b
 <b>TITAN</b> &nbsp; RMB catch &amp; return · C ability · R core · Q repel · Shift dash<br>
 <b>E</b> hatch / board / exit · E ×3 launch · P camera · O exit view<br>
 <b>LMB</b> shoot · <b>F</b> melee / execute · Esc pause</p></div>
-<script src=three.js></script><script src=combat-audio.js></script><script src="game.js?v=chute-1"></script>
+<script src=three.js></script><script src=combat-audio.js></script><script src="game.js?v=rendezook-1"></script>
 
 
 

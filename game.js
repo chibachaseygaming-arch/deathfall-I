@@ -27,7 +27,23 @@ const floor=box(scene,0,-.5,0,80,1,80,ink)
 let buildHeight=16,wallTurn=false
 let arenaEdge=1000
 let slowMotion=false
-const gameRate=()=>sandbox && slowMotion ? 0.2 : 1
+let stuntTime=0
+const gameRate=()=>stuntTime>0||(sandbox&&slowMotion) ? .2 : 1
+function checkRendezook(attempt){
+ if(!attempt?.kill||attempt.award||jet?.attempt!==attempt)return
+ attempt.award=true
+ stuntTime=2.4
+ sound(820,.36)
+ showStunt(0)
+}
+function showStunt(dt){
+ stuntTime=Math.max(0,stuntTime-dt)
+ const title=$('stunt')
+ title.hidden=!stuntTime
+ if(!stuntTime)return
+ title.style.opacity=Math.min(1,stuntTime/.45)
+ title.style.transform='translateX(-50%) scale('+(1+.42*Math.exp(-15*(2.4-stuntTime)))+')'
+}
 let enemyStyle=0
 let sandboxFrozen=true,sandbox=false,pulse=0
 function panes(){
@@ -156,6 +172,7 @@ function updateField(dt){
  if(!fieldPower)returnVolley()
 }
 function reset(){
+ stuntTime=0;showStunt(0)
  if(jet)leaveJet()
  clearChute()
  endRepair()
@@ -360,7 +377,11 @@ function line(a,b,c,w=.025){
 }
 function breakPane(o){burst(o.position,ice);remove(glass,o);sound(1200)}
 // Pilot hits deplete the same reserve as the passive reactor burn.
-function playerHit(b,amount,pilotRocket=false){
+function playerHit(b,amount,pilotRocket=false,attempt=chute){
+ if(attempt&&b.bandit&&b.hp>0&&amount>=b.hp){
+  attempt.kill=true
+  checkRendezook(attempt)
+ }
  if((mech&&!pilotRocket)||!b.reactor)return damageBot(b,amount)
  b.reactor=Math.max(0,b.reactor-amount*burnSeconds/120)
  b.bar.scale.x=2*b.reactor/burnSeconds
@@ -779,6 +800,7 @@ function coastJet(dt){
  cam.lookAt(q)
  if(f>=1){
   clearChute();yaw=c.yaw;launchJet(true)
+  jet.attempt=c;checkRendezook(c)
   jet.ready=c.ready;jet.speed=Math.max(28,speed);flyJet(0)
  }
 }
@@ -941,7 +963,7 @@ function tick(dt){
  $('left').innerHTML='<strong>'+hp+'</strong> '+(mech?'HP • '+rig.shield+' SH':'HP')+' &nbsp; <b>'+rigLabel()+'</b>'
  $('right').innerHTML=mech?kitHud():reload?'RELOADING':(launchNames[launcher]||(rail?'K-6':'VX-32'))+' &nbsp; <strong>'+(sandbox?'∞':ammo)+'</strong>'+(sandbox?'':' / '+capacity())
  $('hint').textContent=(mount||hook?.walker?batteryHint():pilotHint()||batteryHint())||(bots.some(b=>!b.frozen&&b.lock)?'⚠ CANNON LOCK — MOVE':delay?'NEXT WAVE IN '+Math.ceil(delay):hook?'GRAPPLE':normal?'WALL RUN':slide>0?mech?'DASH':'SLIDE':'')
- if(chute)$('hint').textContent=chute.returning?'RETURNING TO KITE':'PARACHUTE  /  WASD GLIDE  /  5 REBOARD KITE  '+Math.round(p.distanceTo(airframe.position))+' m'
+ if(chute)$('hint').textContent=chute.kill&&!chute.returning?'JET DOWN  /  PRESS 5 TO COMPLETE RENDEZOOK':chute.returning?'RETURNING TO KITE':'PARACHUTE  /  WASD GLIDE  /  5 REBOARD KITE  '+Math.round(p.distanceTo(airframe.position))+' m'
  if(jet){
   $('gear').textContent='KITE  /  LMB CANNON'
   $('right').textContent='RMB MISSILE '+(jet.ready<=time?'READY':(jet.ready-time).toFixed(1)+'s')
@@ -951,6 +973,7 @@ function tick(dt){
 let last=performance.now()
 function frame(now){
  let dt=Math.min(.06,(now-last)/1000);last=now
+ if(live&&stuntTime>0&&!free?.paused)showStunt(dt)
  const cameraDelta=dt
  dt*=free?.paused?0:gameRate()
  while(live&&dt>0){tick(Math.min(dt,.012));dt-=.012}
@@ -4153,6 +4176,7 @@ function updateSeeker(){
  lockBox.style.width=lockBox.style.height=size+'px'
 }
 function fireRocket(kind){
+ const attempt=chute
  const color=launchColors[kind],damage=kind===1?110:78
  cd=kind===1?1.12:.74
  if(!jet&&!sandbox&&!--ammo)reload=1.65
@@ -4184,7 +4208,7 @@ function fireRocket(kind){
    const d=b.position.distanceTo(at)
    if(b!==obj.unit&&(d>=6||!openPath(from,b.position)))continue
    const power=b===obj.unit?damage:Math.ceil(damage*.5*(1-d/6))
-   playerHit(b,b.heavy||b.bandit?power:Math.min(12,power),true);hit=.16
+   playerHit(b,b.heavy||b.bandit?power:Math.min(12,power),true,attempt);hit=.16
   }
   return true
  }
