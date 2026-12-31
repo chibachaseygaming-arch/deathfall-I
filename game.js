@@ -327,6 +327,23 @@ function line(a,b,c,w=.025){
  o.lookAt(b);o.life=.055;effects.push(o);return o
 }
 function breakPane(o){burst(o.position,ice);remove(glass,o);sound(1200)}
+// Pilot hits deplete the same reserve as the passive reactor burn.
+function playerHit(b,amount){
+ if(mech||!b.reactor)return damageBot(b,amount)
+ b.reactor=Math.max(0,b.reactor-amount*burnSeconds/120)
+ b.bar.scale.x=2*b.reactor/burnSeconds
+ hit=.16
+ if(!b.reactor)destroyCore(b)
+}
+function destroyCore(b){
+ if(mount===b)dismount()
+ if(hook?.walker===b)releaseGrapple()
+ if(!b.frozen)ejectPilot(b)
+ damageBot(b,0,true)
+}
+function coreLabel(b){
+ return (b.frozen?'FROZEN CORE ':'REACTOR ')+Math.ceil(100*b.reactor/burnSeconds)+'%'
+}
 function damageBot(b,amount,disableEjection=false,blastOrigin=null){
  if(b.heavy&&!blastOrigin&&!disableEjection){
   if(b.reactor)return
@@ -384,7 +401,7 @@ function shoot(){
  if(powered&&selected===8)hp=Math.min(400,hp+3)
 
  if(!b.reactor&&!rig?.cast&&b.cast?.id!==7)core=Math.min(100,core+Math.min(22,damage*2))
- damageBot(b,a?.object===b.socket&&b.socket ? damage*2 : damage)
+ playerHit(b,a?.object===b.socket&&b.socket ? damage*2 : damage)
  }
  if(mech&&a){
   if(a.object.built)fracture(a.object.built,at,Math.min(6,2.3+k.damage*.18),false)
@@ -396,7 +413,7 @@ function shoot(){
 function startGrapple(){
  const parts=[]
  for(const b of bots){
-  if(b.heavy&&!b.reactor)b.traverseVisible(m=>{if(m.unit===b)parts.push(m)})
+  if(b.heavy)b.traverseVisible(m=>{if(m.unit===b)parts.push(m)})
  }
  const hit=aim([...walls,floor,...glass,...parts])
  if(!hit)return
@@ -410,7 +427,7 @@ function startGrapple(){
 }
 function reelWalker(){
  const b=hook.walker
- if(!bots.includes(b)||b.reactor){releaseGrapple();return}
+ if(!bots.includes(b)){releaseGrapple();return}
  b.localToWorld(hook.copy(b.cell.position))
  const path=hook.clone().sub(cam.position)
  const blocker=new T.Raycaster(cam.position,path.clone().normalize(),0,path.length())
@@ -1249,13 +1266,13 @@ function advanceGrenade(dt){
  g.rotation.x=arc*Math.PI*2
  if(t<1)return
  const at=g.getWorldPosition(new V())
- if(b.cell.visible)dismount()
+ if(b.cell.visible&&!b.reactor&&b.hp+b.shield>100)dismount()
  else{
   g.removeFromParent()
   extraction.grenade=null
   extraction.elapsed=0
  }
- detonate(at,false);damageBot(b,100)
+ detonate(at,false);playerHit(b,100)
  notice='GRENADE DETONATED';noticeTime=1.4
 }
 function batteryTick(dt){
@@ -1265,7 +1282,7 @@ function batteryTick(dt){
  }
  if(!mount&&!mech&&!ground&&!rig?.ram&&remount<=0){
   for(const b of bots){
-   if(!b.heavy||b.reactor||(hook?.walker&&hook.walker!==b))continue
+   if(!b.heavy||(hook?.walker&&hook.walker!==b))continue
    let d=b.position.clone().sub(p)
    if(d.y>1.05||d.y< -3.3||Math.hypot(d.x,d.z)>3.45)continue
    const top=b.localToWorld(b.cell.position.clone()),path=top.clone().sub(cam.position)
@@ -1276,11 +1293,11 @@ function batteryTick(dt){
  }
  if(!mount)return
  cam.fov=76;cam.updateProjectionMatrix()
- if(!bots.includes(mount)||mount.reactor){dismount();return}
+ if(!bots.includes(mount)){dismount();return}
  if(pull>=.85||(keys.KeyE&&!cell&&mount.cell.visible&&!extraction?.grenade))pull=Math.min(.85,pull+dt)
  else pull=Math.max(0,pull-dt*3.825)
  animatePull(dt)
- if(!mount.cell.visible&&keys.KeyR&&!extraction.grenade)throwMountedGrenade()
+ if((mount.reactor||!mount.cell.visible)&&keys.KeyR&&!extraction.grenade)throwMountedGrenade()
  if(extraction.grenade){advanceGrenade(dt);return}
  if(extraction.release>=.94){
   const victim=mount,top=victim.cell.getWorldPosition(new V())
@@ -1293,11 +1310,12 @@ function batteryTick(dt){
   victim.socket=box(victim,slot.x,slot.y,slot.z,.58,.16,.56,0xff5015,true)
   victim.socket.unit=victim;victim.hitParts.push(victim.socket)
   for(const x of [-.19,0,.19])box(victim.socket,x/.58,.52,0,.16,.06,.8,ink)
-  damageBot(victim,12)
+  playerHit(victim,12)
  }
 }
 function batteryHint(){
  if(mount&&pull>=.85)return 'BATTERY UNLOCKED  •  PULLING FREE'
+ if(mount?.reactor)return coreLabel(mount)+' | HOLD R TO BOMB | SPACE TO JUMP OFF'
  if(mount&&!mount.cell.visible)return 'EXPOSED  |  HOLD R TO BOMB  |  SPACE TO JUMP OFF  |  '+Math.ceil(mount.hp+mount.shield)+' HP + SHIELD'
  if(mount&&extraction?.grenade)return 'GRENADE ARMED'
  if(mount&&cell)return 'R  •  THROW GRENADE     SPACE  •  JUMP OFF'
@@ -1409,7 +1427,7 @@ function pilotHint(){
  const cores=bots.filter(b=>b.reactor&&b.position.distanceTo(origin)<16)
  if(cores.length&&!mount){
   const ready=cores.find(b=>canStrike(b,origin)),core=ready||cores[0]
-  return (core.frozen?'FROZEN CORE':'REACTOR '+Math.ceil(core.reactor)+'s')+' • '+(!mech?'TITAN REQUIRED TO EXECUTE':ready?'[F] EXECUTE TITAN':'APPROACH AND FACE CORE')
+  return coreLabel(core)+' • '+(!mech?'SHOOT / F MELEE / GRAPPLE + R':ready?'[F] EXECUTE TITAN':'APPROACH AND FACE CORE')
  }
  if(mech&&!paintMode&&fieldPower<.99&&!rig.reactor)return '[RMB] FIELD '+Math.ceil(fieldPower*100)+'%'
  if(rig?.hatchOpen&&rig.openAmount===1&&nearRig())return '[E] CLIMB INSIDE    •    [Y] CLOSE HATCH'
@@ -3069,7 +3087,6 @@ function enterReactor(b){
  b.nextEmber=0;b.reactor=burnSeconds;b.lock=null
  if(b===rig){boost=slide=0;fire=false}
  else{
-  if(mount===b)dismount()
   b.bar.scale.x=2;b.guard.visible=false
   b.core.material=terrainPaint(0xff7619,true)
   b.limbs.forEach(({arm})=>arm.rotation.x=.86)
@@ -3087,7 +3104,7 @@ function updateReactors(dt){
   if(b.frozen)continue
   b.reactor-=dt
   if(b.reactor<=0){
-   if(b!==rig){ejectPilot(b);damageBot(b,0,true)}
+   if(b!==rig)destroyCore(b)
    else loseRig()
   }
  }
@@ -3114,12 +3131,12 @@ function executable(b){
 function melee(){
  if(strike||mount||rig?.ram?.throwArm)return
  const origin=mech?rigCenter():cam.position.clone()
- const targets=bots.filter(b=>(mech||!b.reactor)&&canStrike(b,origin)).sort((a,b)=>Number(executable(b))-Number(executable(a))||a.position.distanceTo(origin)-b.position.distanceTo(origin))
+ const targets=bots.filter(b=>canStrike(b,origin)).sort((a,b)=>Number(executable(b))-Number(executable(a))||a.position.distanceTo(origin)-b.position.distanceTo(origin))
  const target=targets[0]
  if(target&&executable(target)){startFinisher(target,false);return}
  strike=.55;cd=.42;sound(150,.18)
  if(!target)return
- burst(target.position,amber);damageBot(target,mech?40:target.heavy?12:5);hit=.16
+ burst(target.position,amber);playerHit(target,mech?40:target.heavy?12:5);hit=.16
 }
 const finishes=['Hydraulic crush','Rotary barrage','Shield breaker','Arc overload','Twin slash','Core lance','Hammer drop','Phase strike','Reactor drain','Storm volley','Solar eruption']
 function startFinisher(enemy,reverse){
