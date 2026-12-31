@@ -277,7 +277,12 @@ onkeydown=e=>{
  if(e.code==='KeyP'&&mech){chase=!chase;sound(310,.09);return}
  if(e.code==='KeyC'&&mech&&abilityCD<=0)activateKit()
  if(e.code==='KeyQ'&&rig&&!rig.drop&&pulse<=0)repel()
- if(mount){if(e.code==='Space'&&pull<.85)dismount();return}
+ if(mount){
+  if(extraction?.grenade||pull>=.85)return
+  if(e.code==='KeyR')throwMountedGrenade()
+  if(e.code==='Space')dismount()
+  return
+ }
  if(e.code==='Space'&&!mech&&!ground&&(normal||wallGrace>0)&&!hook){
   const n=normal||kickNormal
   v.addScaledVector(n,15-v.dot(n));v.y=11.8
@@ -390,8 +395,8 @@ function shoot(){
 }
 function startGrapple(){
  const parts=[]
- if(!cell)for(const b of bots){
-  if(b.heavy&&!b.reactor&&b.cell.visible)b.traverseVisible(m=>{if(m.unit===b)parts.push(m)})
+ for(const b of bots){
+  if(b.heavy&&!b.reactor)b.traverseVisible(m=>{if(m.unit===b)parts.push(m)})
  }
  const hit=aim([...walls,floor,...glass,...parts])
  if(!hit)return
@@ -405,8 +410,8 @@ function startGrapple(){
 }
 function reelWalker(){
  const b=hook.walker
- if(!bots.includes(b)||!b.cell.visible||cell){releaseGrapple();return}
- b.cell.getWorldPosition(hook)
+ if(!bots.includes(b)||b.reactor){releaseGrapple();return}
+ b.localToWorld(hook.copy(b.cell.position))
  const path=hook.clone().sub(cam.position)
  const blocker=new T.Raycaster(cam.position,path.clone().normalize(),0,path.length())
  if(blocker.intersectObjects(walls,false).length){releaseGrapple();return}
@@ -1116,7 +1121,7 @@ function animatePull(dt){
  p.copy(top);p.y+=.42
  const unit=b.scale.y/2.1
  cam.position.copy(top).add(new V(0,2.06+.91*lift,-1.75-.65*lift).multiplyScalar(unit).applyQuaternion(b.quaternion))
- cam.lookAt(pack.getWorldPosition(new V()).add(new V(0,(.47-.49*lift)*unit,0)))
+ cam.lookAt(b.localToWorld(pack.position.clone()).add(new V(0,(.47-.49*lift)*unit,0)))
  cam.rotateZ(.035*Math.sin(Math.PI*ease(.32,.66)))
 }
 function poseBatteryGrip(pack,base,arms,reach,grip,lift){
@@ -1220,17 +1225,45 @@ function advanceRepair(dt){
  eye.aspect=cam.aspect;eye.fov=Math.max(73,2*Math.atan(.83/cam.aspect)*180/Math.PI);eye.updateProjectionMatrix()
  if(t>=2.14)endRepair()
 }
+function throwMountedGrenade(){
+ if(!extraction)beginPull(mount)
+ const g=new T.Group()
+ extraction.root.add(g)
+ box(g,0,0,0,.19,.25,.19,ink)
+ for(const y of [-.08,0,.08])box(g,0,y,0,.21,.042,.21,0xff6611,true)
+ box(g,0,.15,0,.1,.07,.1,blue)
+ box(g,.04,.2,0,.21,.035,.06,red,true)
+ extraction.grenade=g;extraction.fuse=0;pull=0
+ sound(630,.09)
+}
+function advanceGrenade(dt){
+ const {grenade:g,base,b,arms,root}=extraction
+ const t=extraction.fuse+=dt
+ root.visible=true
+ const reach=T.MathUtils.smoothstep(t,0,.34)
+ poseBatteryGrip(b.cell,base,arms,reach,1-T.MathUtils.smoothstep(t,.29,.39),0)
+ const arc=T.MathUtils.clamp((t-.34)/.38,0,1)
+ g.position.copy(base).add(new V(.61-.25*reach,.35+.45*reach,-.98+.8*reach))
+ g.position.x-=.36*arc
+ g.position.y+=.34*Math.sin(Math.PI*arc)-(b.cell.visible ? .44 : .85)*arc
+ g.rotation.x=arc*Math.PI*2
+ if(t<1)return
+ const at=g.getWorldPosition(new V())
+ dismount()
+ detonate(at,false);damageBot(b,100)
+ notice='GRENADE DETONATED';noticeTime=1.4
+}
 function batteryTick(dt){
  noticeTime-=dt;remount-=dt
- if(cell&&rig&&!rig.reactor&&!rig.ram&&!rig.drop&&!free&&(mech||nearRig())&&(mech?hp:rig.armor)<400){
+ if(!mount&&cell&&rig&&!rig.reactor&&!rig.ram&&!rig.drop&&!free&&(mech||nearRig())&&(mech?hp:rig.armor)<400){
   startRepair();return
  }
- if(!mount&&!cell&&!mech&&!ground&&!rig?.ram&&remount<=0){
+ if(!mount&&!mech&&!ground&&!rig?.ram&&remount<=0){
   for(const b of bots){
-   if(!b.heavy||b.reactor||!b.cell.visible||(hook?.walker&&hook.walker!==b))continue
+   if(!b.heavy||b.reactor||(hook?.walker&&hook.walker!==b))continue
    let d=b.position.clone().sub(p)
    if(d.y>1.05||d.y< -3.3||Math.hypot(d.x,d.z)>3.45)continue
-   const top=b.cell.getWorldPosition(new V()),path=top.clone().sub(cam.position)
+   const top=b.localToWorld(b.cell.position.clone()),path=top.clone().sub(cam.position)
    if(new T.Raycaster(cam.position,path.clone().normalize(),0,path.length()).intersectObjects([...walls,...glass],false).length)continue
    carry=false;hopCount=0;mount=b;b.lock=null;b.timer=2.6;gun.visible=false
    hook=normal=null;slide=0;v.set(0,0,0);sound(210,.18);break
@@ -1238,10 +1271,11 @@ function batteryTick(dt){
  }
  if(!mount)return
  cam.fov=76;cam.updateProjectionMatrix()
- if(!bots.includes(mount)){dismount();return}
- if(pull>=.85||keys.KeyE)pull=Math.min(.85,pull+dt)
+ if(!bots.includes(mount)||mount.reactor){dismount();return}
+ if(pull>=.85||(keys.KeyE&&!cell&&mount.cell.visible&&!extraction?.grenade))pull=Math.min(.85,pull+dt)
  else pull=Math.max(0,pull-dt*3.825)
  animatePull(dt)
+ if(extraction.grenade){advanceGrenade(dt);return}
  if(extraction.release>=.94){
   const victim=mount,top=victim.cell.getWorldPosition(new V())
   const packParts=new Set()
@@ -1253,11 +1287,13 @@ function batteryTick(dt){
 }
 function batteryHint(){
  if(mount&&pull>=.85)return 'BATTERY UNLOCKED  •  PULLING FREE'
- if(mount)return 'HOLD E  •  '+(pull<.42?'GRAB BATTERY ':'UNLOCK BATTERY ')+Math.floor(100*pull/.85)+'%     SPACE  •  JUMP OFF'
+ if(mount&&extraction?.grenade)return 'GRENADE ARMED'
+ if(mount&&(cell||!mount.cell.visible))return 'R  •  THROW GRENADE     SPACE  •  JUMP OFF'
+ if(mount)return 'R  •  GRENADE     HOLD E  •  '+(pull<.42?'GRAB BATTERY ':'UNLOCK BATTERY ')+Math.floor(100*pull/.85)+'%     SPACE  •  JUMP OFF'
  if(hook?.walker)return 'GRAPPLE LOCKED  •  HOLD RMB TO MOUNT'
  if(noticeTime>0)return notice
  if(cell&&!mech&&(!rig||rig.armor<400))return rig?'BRING BATTERY TO YOUR MECH':'BATTERY STORED  •  CALL YOUR MECH'
- if(!cell&&!mech&&bots.some(b=>b.heavy&&!b.reactor&&b.cell.visible&&b.position.distanceTo(p)<8))return 'HOLD RMB ON WALKER  •  GRAPPLE TO BATTERY'
+ if(!mech&&bots.some(b=>b.heavy&&!b.reactor&&b.position.distanceTo(p)<8))return 'HOLD RMB TO MOUNT  •  R FOR GRENADE'
  return ''
 }
 function ejectPilot(walker){
