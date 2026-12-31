@@ -607,16 +607,64 @@ function buildJet(){
  }
  return plane
 }
+let flightDeck
+function buildFlightDeck(){
+ const deck=new T.Group(),shell=0x192736,rim=0x495d6b,black=0x08121c
+ cam.add(deck)
+ function brace(x,y,u,w,width,color,z=-1){
+  const m=box(deck,(x+u)/2,(y+w)/2,z,Math.hypot(x-u,y-w),width,.045,color)
+  m.rotation.z=Math.atan2(w-y,u-x)
+ }
+ for(const side of [-1,1]){
+  const path=[[.39,-.52],[.83,-.26],[.96,.34],[.81,.82],[.51,1.05]]
+  for(let i=1;i<path.length;i++){
+   const [a,b]=path[i-1],[c,d]=path[i]
+   brace(side*a,b,side*c,d,.085,black)
+   brace(side*a,b,side*c,d,.059,rim,-.994)
+   brace(side*a,b,side*c,d,.04,shell,-.982)
+   box(deck,side*a,b,-.95,.017,.017,.012,0xb0bdc1)
+  }
+  brace(side*.47,-.48,side*1.05,-.34,.17,black)
+  brace(side*.47,-.46,side*1.05,-.32,.025,rim,-.98)
+  brace(side*.66,-.397,side*.85,-.35,.009,ice,-.95)
+  box(deck,side*.69,-.79,-1,.72,.72,.21,shell)
+  for(let i=0;i<8;i++)box(deck,side*(.54+i*.043),-.54,-.875,.025,.06,.025,i%4?black:0xffb34e,i%4===0)
+  brace(side*.18,-.5,side*.28,-.26,.035,black,-.92)
+  brace(side*.28,-.26,side*.28,-.12,.012,rim,-.92)
+ }
+ box(deck,0,-.786,-1,1,.64,.18,black)
+ box(deck,0,-.766,-.96,.91,.55,.13,rim)
+ box(deck,0,-.756,-.925,.875,.51,.112,shell)
+ const screen=document.createElement('canvas');screen.width=960;screen.height=248
+ const texture=new T.CanvasTexture(screen);texture.colorSpace=T.SRGBColorSpace;texture.minFilter=T.LinearFilter;texture.generateMipmaps=false
+ const panel=new T.Mesh(new T.PlaneGeometry(.78,.202),new T.MeshBasicMaterial({map:texture}))
+ panel.position.set(0,-.62,-.858);deck.add(panel)
+ deck.refresh=()=>{
+  const c=screen.getContext('2d')
+  c.fillStyle='#04141d';c.fillRect(0,0,960,248)
+  c.textAlign='center'
+  for(const [x,label,value] of [[146,'ALT M',Math.round(p.y)],[480,'HDG',String((Math.round(-yaw*180/Math.PI)%360+360)%360).padStart(3,'0')],[814,'KM/H',Math.round(v.length()*3.6)]]){
+   c.fillStyle='#74d6df';c.font='bold 30px monospace';c.fillText(label,x,54)
+   c.fillStyle='#edffff';c.font='bold 76px monospace';c.fillText(value,x,133)
+  }
+  for(let i=0;i<40;i++){
+   c.fillStyle=i<jet.speed/155*40?(i>29?'#ffaa38':'#59f6ef'):'#243a46'
+   c.fillRect(26+i*23,172,17,29)
+  }
+  texture.needsUpdate=true
+ }
+ return deck
+}
 function launchJet(){
  airframe??=buildJet()
  jet={speed:28,bank:0,ready:0}
- scene.add(airframe);gun.visible=false;ground=false
+ flightDeck??=buildFlightDeck();flightDeck.visible=true;$('hud').classList.add('flying');airframe.visible=false;scene.add(airframe);gun.visible=false;ground=false
  hook=normal=null;slide=0;carry=false;fire=false
  p.y=Math.max(9,p.y+5);pitch=.08
  sound(420,.45);flyJet(0)
 }
 function leaveJet(){
- scene.remove(airframe);jet=null;gun.visible=true;fire=false
+ flightDeck.visible=false;$('hud').classList.remove('flying');scene.remove(airframe);jet=null;gun.visible=true;fire=false
  ground=false;remount=1;v.y=18;carry=true;jumps=1;grappleGrace=.3
  cam.position.copy(p);cam.position.y+=1.65
  cam.rotation.set(pitch,yaw,0,'YXZ')
@@ -644,8 +692,11 @@ function flyJet(dt){
   flame.scale.z=(boost?4:1)+.26*Math.sin(time*54)
   flame.position.z=2.96+flame.scale.z/2
  }
- cam.rotation.set(pitch,yaw,0,'YXZ')
- cam.position.set(0,3.9,11).applyQuaternion(cam.quaternion).add(p)
+ cam.quaternion.copy(airframe.quaternion)
+ cam.position.set(0,.89,-1).applyQuaternion(cam.quaternion).add(p)
+ const half=Math.tan(cam.fov*Math.PI/360)
+ flightDeck.scale.set(half*cam.aspect,half,1)
+ if(!jet.refreshAt||time>=jet.refreshAt){flightDeck.refresh();jet.refreshAt=time+.05}
  cam.position.y=Math.max(1,cam.position.y)
  cam.fov+=((boost?92:74)-cam.fov)*dt*5;cam.updateProjectionMatrix()
 }
@@ -751,7 +802,7 @@ function tick(dt){
  $('right').innerHTML=mech?kitHud():reload?'RELOADING':(launchNames[launcher]||(rail?'K-6':'VX-32'))+' &nbsp; <strong>'+(sandbox?'∞':ammo)+'</strong>'+(sandbox?'':' / '+capacity())
  $('hint').textContent=(mount||hook?.walker?batteryHint():pilotHint()||batteryHint())||(bots.some(b=>!b.frozen&&b.lock)?'⚠ CANNON LOCK — MOVE':delay?'NEXT WAVE IN '+Math.ceil(delay):hook?'GRAPPLE':normal?'WALL RUN':slide>0?mech?'DASH':'SLIDE':'')
  if(jet){
-  $('gear').textContent='KITE  /  ALT '+Math.round(p.y)+' m  /  LMB CANNON'
+  $('gear').textContent='KITE  /  LMB CANNON'
   $('right').textContent='RMB MISSILE '+(jet.ready<=time?'READY':(jet.ready-time).toFixed(1)+'s')
   $('hint').textContent='W THROTTLE   S BRAKE   A/D BANK   SHIFT BOOST   SPACE/CTRL ALTITUDE   5 EJECT'+(sandbox?'   6 ENEMY JET':'')
  }
