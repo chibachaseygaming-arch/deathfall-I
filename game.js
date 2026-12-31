@@ -118,7 +118,39 @@ function spawn(){
  }}
 let mount=null,cell=false,pull=0,remount=0,notice='',noticeTime=0
 let grappleGrace=0,carry=false,hopCount=0,jumpBuffer=0,launchTime=0,taps=0,tapRemaining=0
+let wallGrace=0,kickNormal=null,kickTime=0,catching=false,storedShots=0,fieldPower=1
+function stopField(){
+ catching=false;storedShots=0
+}
+function returnVolley(){
+ if(!catching)return
+ const count=storedShots
+ stopField()
+ if(!count||!mech||rig.reactor)return
+ const hit=aim(fireTargets()),end=hit?.point||cam.position.clone().addScaledVector(dir(),150)
+ for(let i=0;i<count;i++){
+  const a=i*2.4
+  line(cam.localToWorld(new V(Math.cos(a)*1.7,Math.sin(a)*1.1,-2)),end,ice,.085)
+ }
+ if(hit?.object.unit)damageBot(hit.object.unit,count*18)
+ else if(hit?.object.built)fracture(hit.object.built,end,3)
+ else if(hit&&glass.includes(hit.object))breakPane(hit.object)
+ burst(end,ice);gunshot(.58,.48)
+}
+function updateField(dt){
+ if(!mech||rig.reactor||paintMode){stopField();return}
+ if(!catching){fieldPower=Math.min(1,fieldPower+dt*.2);return}
+ fieldPower=Math.max(0,fieldPower-dt*.34)
+ for(let i=0;i<storedShots;i++){
+  const a=time*3+i*2.4
+  const q=cam.localToWorld(new V(Math.cos(a)*1.6,Math.sin(a)*.95,-2.7))
+  const orb=box(scene,...q.toArray(),.14,.14,.14,ice,true)
+  orb.geometry=jointGeo;orb.life=.03;effects.push(orb)
+ }
+ if(!fieldPower)returnVolley()
+}
 function reset(){
+ stopField();fieldPower=1;wallGrace=kickTime=0;kickNormal=null
  leaveFreecam()
  finisher=null;strike=0;setPaintMode(false);nextBall=0;loadScars()
  chase=false;outside=false
@@ -145,6 +177,7 @@ function reset(){
  else $("brief").textContent="Sandbox • 1–3 Spawn • G Freeze/unfreeze • 0 Clear"
 }
 function menu(title){
+ stopField()
  leaveFreecam()
  stopBrush()
  taps=0
@@ -173,7 +206,8 @@ onmousedown=e=>{
  if(free)return
  if(!live||finisher||boarding||leaving||rig?.ram?.lift>0)return
  if(paintMode){if(e.button===0||e.button===2){brush=e.button;paintStroke()}return}
- if(!e.button)fire=true
+ if(e.button===2&&mech&&!rig.reactor&&fieldPower>.1){catching=true;fire=false;return}
+ if(!e.button&&!catching)fire=true
  if(e.button===2&&!mech&&!mount)startGrapple()
 }
 function releaseGrapple(){
@@ -182,7 +216,7 @@ function releaseGrapple(){
  if(mech||mount||Math.hypot(v.x,v.z)<1)return
  carry=true;hopCount=0;grappleGrace=.18
 }
-onmouseup=e=>{if(e.button===brush)stopBrush();if(!e.button)fire=false;if(e.button===2)releaseGrapple()}
+onmouseup=e=>{if(e.button===brush)stopBrush();if(!e.button)fire=false;if(e.button===2){returnVolley();releaseGrapple()}}
 onkeyup=e=>{keys[e.code]=false;if(free)free.keys[e.code]=false}
 onkeydown=e=>{
  if(!live||finisher||boarding||leaving||e.repeat)return
@@ -224,6 +258,12 @@ onkeydown=e=>{
  if(e.code==='KeyC'&&mech&&abilityCD<=0)activateKit()
  if(e.code==='KeyQ'&&rig&&!rig.drop&&pulse<=0)repel()
  if(mount){if(e.code==='Space')dismount();return}
+ if(e.code==='Space'&&!mech&&!ground&&(normal||wallGrace>0)&&!hook){
+  const n=normal||kickNormal
+  v.addScaledVector(n,15-v.dot(n));v.y=11.8
+  wallGrace=slide=jumpBuffer=0;kickTime=.18;normal=null
+  jumps=1;carry=true;grappleGrace=.3;sound(390,.11);return
+ }
  if(e.code==='Space'&&!mech&&carry&&slideHeld()){
   if(ground)hop()
   else jumpBuffer=.16
@@ -341,7 +381,7 @@ function hop(){
  hopCount++;ground=false;jumps=1;slide=jumpBuffer=0;v.y=6.8;sound(305,.055)
 }
 function move(dt){
- grappleGrace-=dt; jumpBuffer-=dt
+ grappleGrace-=dt; jumpBuffer-=dt;wallGrace-=dt;kickTime-=dt
  if(mech||hook||mount){carry=false;hopCount=0}
  if(!mech&&!hook&&slideHeld()&&Math.hypot(v.x,v.z)>12)carry=true
  if(carry&&ground&&!slideHeld()&&slide<=0&&grappleGrace<=0){carry=false;hopCount=0}
@@ -360,10 +400,17 @@ function move(dt){
  if(hook||mech)launchTime=0
 
  if(mech&&rig.reactor)input.set(0,0,0)
- if(!carry&&slide<=0&&launchTime<=0)for(let k of ['x','z'])v[k]+=(input[k]-v[k])*Math.min(1,dt*(ground?15:2.6))
+ if(!hook&&!carry&&slide<=0&&launchTime<=0)for(let k of ['x','z'])v[k]+=(input[k]-v[k])*Math.min(1,dt*(ground?15:2.6))
  v.y-=dt*(normal&&v.y<=0?2:26)
  if(hook?.walker)reelWalker()
- else if(hook){v.addScaledVector(hook.clone().sub(cam.position).normalize(),dt*66).clampLength(0,34);if(hook.distanceTo(cam.position)<2)releaseGrapple()}
+ else if(hook){
+  const rope=hook.clone().sub(cam.position),length=rope.length()
+  rope.normalize()
+  const tangent=input.clone().addScaledVector(rope,-input.dot(rope))
+  const cap=Math.max(46,v.length())
+  v.addScaledVector(tangent,dt*3.1).addScaledVector(rope,dt*72).clampLength(0,cap)
+  if(length<2.2)releaseGrapple()
+ }
  normal=null;ground=false
  let height=mech?7.3:slide>0?1:1.85,r=mech?1.65:.46
  if(sandbox&&mech&&slide>0){
@@ -386,7 +433,7 @@ function move(dt){
  let q=o.position,s=o.scale,dx=Math.abs(p.x-q.x)-s.x/2,dz=Math.abs(p.z-q.z)-s.z/2
  if(p.y>=q.y+s.y/2||p.y+height<=q.y-s.y/2||dx>=r+.12||dz>=r+.12)continue
  if(glass.includes(o)&&(mech||carry||launchTime>0||slide>0||hook)){breakPane(o);continue}
- if(k!=='y'&&!mech&&Math.hypot(v.x,v.z)>5&&Math.abs(dx-dz)>.1){
+ if(k!=='y'&&kickTime<=0&&!mech&&Math.hypot(v.x,v.z)>5&&Math.abs(dx-dz)>.1){
  let axis=dx>dz?'x':'z'
  if(Math.abs(v[axis==='x'?'z':'x'])>5){normal=new V();normal[axis]=Math.sign(p[axis]-q[axis])}
  }
@@ -407,7 +454,12 @@ function move(dt){
   slide=Math.max(slide,.06)
   if(keys.Space||jumpBuffer>0)hop()
  }
- if(ground){jumps=0;normal=null}else if(normal){v.y=Math.max(-1,v.y);jumps=1}
+ if(ground){jumps=0;normal=null;wallGrace=0}else if(normal){
+  kickNormal=normal.clone();wallGrace=.15
+  v.y=Math.max(-1,v.y);jumps=1
+  const axis=normal.x?'z':'x'
+  if(Math.abs(v[axis])<19)v[axis]+=Math.sign(v[axis])*dt*26
+ }
  for(const k of ['x','z']){
   const limit=arenaEdge-r
   if(sandbox&&Math.abs(p[k])>=limit&&p[k]*v[k]>0)v[k]=0
@@ -432,6 +484,7 @@ function tick(dt){
  updateRig(dt)
  if(reload&&(reload=Math.max(0,reload-dt))===0)ammo=32
  if(!mount)move(dt)
+ updateField(dt)
  batteryTick(dt)
  if(mech)walkCycle+=dt*8
  const speed=mount?0:Math.round(p.distanceTo(lastPos)*3.6/dt)
@@ -444,6 +497,11 @@ function tick(dt){
  if(o.animate){if(o.animate(dt))remove(effects,o);continue}
  if(o.vel){o.position.addScaledVector(o.vel,dt);if(!o.damage){o.vel.y-=20*dt;o.rotation.x+=dt*11}}
  if(o.bolt){
+ if(catching&&o.position.distanceTo(cam.position)<6&&o.vel.dot(dir())<0&&o.position.clone().sub(cam.position).dot(dir())>0){
+  remove(effects,o);storedShots++;sound(610,.08)
+  if(storedShots>=8)returnVolley()
+  continue
+ }
  if(mech&&boost>0&&selected===2&&o.position.distanceTo(cam.position)<5){remove(effects,o);continue}
  if(rig&&!mech&&!rig.ram&&!rig.drop&&o.position.distanceTo(rig.position)<2.55){
   damageRig(o.damage||12);remove(effects,o)
@@ -575,6 +633,12 @@ function robot(friendly){
 function callRig(){
  if(rig||charge<100)return
  let at
+ const target=aim([...walls,floor])
+ if(target?.object===floor&&target.distance<110&&target.point.distanceTo(p)>4&&
+  Math.max(Math.abs(target.point.x),Math.abs(target.point.z))<arenaEdge-3&&
+  !walls.some(w=>Math.abs(target.point.x-w.position.x)<w.scale.x/2+2.5&&Math.abs(target.point.z-w.position.z)<w.scale.z/2+2.5)){
+   at=target.point.clone();at.y=0
+ }
  for(let i=0;i<32&&!at;i++){
   let a=yaw+Math.ceil(i/2)*(i%2?1:-1)*.2
   let point=new V(p.x-6*Math.sin(a),0,p.z-6*Math.cos(a))
@@ -616,6 +680,7 @@ function board(){
  p.copy(rig.pad.position);p.y=Math.max(0,p.y-.06);v.set(0,0,0);slide=reload=dash=0;hook=null;weapon(true);sound(145,.43)
 }
 function exitRig(destroyed=false){
+ stopField()
  setPaintMode(false)
  restorePose()
  boarding=null;gun.visible=true
@@ -640,9 +705,17 @@ function updateRig(dt){
  }
  if(!rig.drop)return escort(dt)
  if(rig.drop){
+  rig.pad.scale.setScalar(1+.12*Math.sin(18*time))
   rig.drop=Math.max(0,rig.drop-dt);rig.position.y=4.85+37.15*(1-(1-rig.drop/1.6)**2)
   if(!rig.drop){
-   sound(78,.6);burst(rig.pad.position,gold)
+   rig.pad.scale.setScalar(1);sound(78,.6);detonate(rig.pad.position,true)
+   for(const b of [...bots]){
+    const delta=b.position.clone().sub(rig.pad.position)
+    if(Math.hypot(delta.x,delta.z)<3.6&&delta.y<10){
+     damageBot(b,b.heavy?220:b.hp)
+     notice='DIRECT DROP';noticeTime=1.5
+    }
+   }
    for(let pane of [...glass])if(pane.position.distanceTo(rig.position)<4)breakPane(pane)
   }
  }
@@ -958,6 +1031,8 @@ function pilotAI(b,dt){
  }
 }
 function pilotHint(){
+ if(catching)return 'FIELD '+Math.ceil(fieldPower*100)+'% • '+storedShots+' ROUNDS • RELEASE RMB TO RETURN FIRE'
+
  if(mech&&rig?.reactor)return 'REACTOR CRITICAL • E EXIT / E ×3 OVERLOAD'
  const origin=mech?rigCenter():cam.position
  if(!mech&&!mount&&bots.some(b=>b.pilot&&canStrike(b,origin)))return '[F] EXECUTE PILOT'
@@ -966,6 +1041,7 @@ function pilotHint(){
   const ready=cores.find(b=>canStrike(b,origin)),core=ready||cores[0]
   return (core.frozen?'FROZEN CORE':'REACTOR '+Math.ceil(core.reactor)+'s')+' • '+(!mech?'TITAN REQUIRED TO EXECUTE':ready?'[F] EXECUTE TITAN':'APPROACH AND FACE CORE')
  }
+ if(mech&&!paintMode&&fieldPower<.99&&!rig.reactor)return '[RMB] FIELD '+Math.ceil(fieldPower*100)+'%'
  if(rig?.hatchOpen&&rig.openAmount===1&&nearRig())return '[E] CLIMB INSIDE    •    [Y] CLOSE HATCH'
  if(rig?.ram)return rig.ram.lift>0?'⚠ CORE CRITICAL • LAUNCHING PILOT':rig.ram.target?'RAMMING ENEMY WALKER':'CORE DETONATING'
  const thief=bots.find(b=>!b.frozen&&b.attached)
@@ -1878,6 +1954,7 @@ function poseHatch(body,amount){
 
 // The arm and camera share a landing path in the mech's forward frame.
 function beginExit(){
+ stopField()
  setPaintMode(false)
  const base=p.clone()
  let facing=yaw,reach=0
@@ -2615,6 +2692,7 @@ function melee(){
 }
 const finishes=['Hydraulic crush','Rotary barrage','Shield breaker','Arc overload','Twin slash','Core lance','Hammer drop','Phase strike','Reactor drain','Storm volley','Solar eruption']
 function startFinisher(enemy,reverse){
+ stopField()
  if(!reverse&&!executable(enemy))return
  leaveFreecam()
  const onFoot=!mech&&!reverse
@@ -3060,6 +3138,7 @@ function launchPaint(origin,goal,r,color,painter=null){
 
 let free=null,observerPilot
 function enterFreecam(){
+ stopField()
  const eye=new T.PerspectiveCamera(75,cam.aspect,.04,4000)
  eye.rotation.order='YXZ'
  eye.position.copy(cam.position)
