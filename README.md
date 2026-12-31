@@ -23,3 +23,4 @@ Use WASD to move, M to call your Titan and E to interact. In Sandbox, press 2 to
 - In a Titan, dash with a direction and Shift. Deal damage to charge the core. At 100%, R restores shields and activates six seconds of faster fire and double damage. Sandbox charges the core automatically.
 - Boarding always stays in first person. O switches the exit camera. P toggles the driving camera.
 - Two allied pilots join campaign missions. On levels 3, 6 and 10 of every Mega, return to the dropship after combat and hold its landing zone for two seconds.
+- Triple-tap E for a first-person ejection and launch. The O camera setting applies only to normal exits.

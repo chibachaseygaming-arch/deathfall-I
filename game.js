@@ -714,6 +714,16 @@ function nearRig(){
  return !new T.Raycaster(cam.position,delta.clone().normalize(),0,delta.length()).intersectObjects([...walls,...glass],false).length
 }
 let boarding=null,leaving=null
+function suitForView(pickup){
+ pickup.rider.pose.head.visible=false
+ for(const {shin,wrist,side} of pickup.rider.pose.limbs){
+  box(shin,0,-.03,.108,.164,.152,.055,steel)
+  box(shin,0,-.02,.14,.095,.017,.012,ice,true)
+  box(wrist,0,-.15,.085,.135,.115,.026,steel)
+  box(wrist,0,-.13,.103,.09,.017,.01,ice,true)
+  for(let i=0;i<4;i++)box(wrist,side*(i-1.5)*.034,-.386,.025,.032,.106,.058,bezel).rotation.x=-.45
+ }
+}
 function board(){
  if(!nearRig()||rig.reactor)return
  if(!rig.hatchOpen){
@@ -728,14 +738,7 @@ function board(){
  const facing=Math.atan2(-offset.x,-offset.z)
  const pickup=makePilotArm(base,facing,Math.hypot(offset.x,offset.z))
  chase=outside=false
- pickup.rider.pose.head.visible=false
- for(const {shin,wrist,side} of pickup.rider.pose.limbs){
-  box(shin,0,-.03,.108,.164,.152,.055,steel)
-  box(shin,0,-.02,.14,.095,.017,.012,ice,true)
-  box(wrist,0,-.15,.085,.135,.115,.026,steel)
-  box(wrist,0,-.13,.103,.09,.017,.01,ice,true)
-  for(let i=0;i<4;i++)box(wrist,side*(i-1.5)*.034,-.386,.025,.032,.106,.058,bezel).rotation.x=-.45
- }
+ suitForView(pickup)
  boarding={elapsed:0,pickup,sealed:false,startView:cam.quaternion.clone(),startEye:cam.position.clone()}
  rig.rotation.y=facing+Math.PI
  rig.limbs[0].arm.visible=false
@@ -1522,6 +1525,8 @@ function tapEject(){
  const base=rig.position.clone();base.y-=4.85
  const throwArm=makePilotArm(base,yaw,3)
  throwArm.throwing=true
+ throwArm.startPitch=pitch
+ suitForView(throwArm)
  rig.ram={target,lift:1.78,elapsed:0,flare:0,throwArm}
  rig.limbs[0].arm.visible=false
  rig.pad.visible=false
@@ -1534,12 +1539,18 @@ function tapEject(){
 }
 function liftPilot(){
  const r=rig.ram,a=r.throwArm
- const t=1.78-Math.max(0,r.lift)
+ const t=a.t=1.78-Math.max(0,r.lift)
  poseTransfer(a,t)
  p.copy(a.arm.localToWorld(a.rider.position.clone()));p.y-=.88
  for(const k of ['x','z'])p[k]=T.MathUtils.clamp(p[k],.46-arenaEdge,arenaEdge-.46)
- cam.position.copy(p);cam.position.y+=1.65
- cam.rotation.set(pitch,yaw,0,'YXZ')
+ const ease=(l,h)=>T.MathUtils.smoothstep(t,l,h)
+ const grab=ease(.04,.52)*(1-ease(1.19,1.76))
+ const launch=ease(1.25,1.55)*(1-ease(1.56,1.78))
+ cam.position.copy(a.rider.localToWorld(new V(0,.77,.31*grab)))
+ cam.position.lerp(p.clone().add(new V(0,1.65,0)),ease(1.55,1.78))
+ cam.position.y+=1.95*(1-ease(0,.32))
+ const look=T.MathUtils.lerp(a.startPitch,-1.13,grab)
+ cam.rotation.set(look+.21*launch,yaw-.19*grab,.12*Math.sin(t*5)*grab,'YXZ')
  if(t>.48&&!a.held){a.held=true;sound(110,.17)}
  if(t>1.46&&!a.released){a.released=true;sound(510,.28)}
 }
@@ -2124,6 +2135,7 @@ function beginExit(){
  if(!reach){notice='MOVE TO OPEN GROUND TO EXIT';noticeTime=2;return}
  restorePose()
  leaving=makePilotArm(base,facing,reach)
+ if(firstExit)suitForView(leaving)
  pilotHP=Math.min(100,pilotHP)
  rig.armor=hp;hp=pilotHP;mech=0
  rig.position.copy(base);rig.position.y+=4.85
@@ -2161,6 +2173,7 @@ function poseTransfer(a,t){
   a.rider.rotation.x=-1.05*(swing*.65+fly*.35)
  }
  const hand=eye.clone().add(new V(0,-1.04,0))
+ if(a.throwing){hand.z-=.36*close;hand.y+=.09*close}
  hand.lerp(new V(2.27,2.15,-2.68),1-ease(.02,.34))
  hand.lerp(new V(2.25,1.65,-1.22),withdraw)
  a.palm.position.copy(hand)
@@ -2178,17 +2191,19 @@ function poseTransfer(a,t){
  cam.position.copy(a.arm.localToWorld(eye))
  yaw=a.facing-Math.PI*turn
  pitch=-.16-.96*ease(.25,.79)+1.12*ease(.86,1.91)-.44*ease(1.94,2.34)+.67*ease(2.42,3.02)
- if(boarding){
+ if(boarding||leaving&&firstExit){
   const glance=ease(.15,.65)*(1-ease(2.13,2.74))
   pitch=T.MathUtils.lerp(pitch,-1.14+.06*Math.sin(t*4),glance)
   cam.position.addScaledVector(new V(-Math.sin(yaw),0,-Math.cos(yaw)),.31*glance)
  }
  cam.rotation.set(pitch,yaw,.04*Math.sin(turn*Math.PI),'YXZ')
  if(boarding){
-  const blend=T.MathUtils.smoothstep(boarding.elapsed,0,.42)
+  if(boarding){
+   const blend=T.MathUtils.smoothstep(boarding.elapsed,0,.42)
   cam.quaternion.slerp(boarding.startView,1-blend)
   cam.position.lerp(boarding.startEye,1-blend)
   return
+  }
  }
  if(close===1&&!a.held){a.held=true;sound(94,.19)}
  if(release>0&&!a.released){a.released=true;sound(150,.23)}
@@ -2225,7 +2240,7 @@ function makePilotArm(base,facing,reach){
 // The transfer camera is independent of the pilot's gameplay camera and landing position.
 const exteriorCam=new T.PerspectiveCamera(49,1,.04,4000)
 function transferCamera(a){
- if(firstExit&&!a.throwing){a.rider.visible=false;return cam}
+ if(a.throwing||firstExit)return cam
  const focus=a.arm.localToWorld(new V(0,2.65+.48*a.rider.position.y,-a.reach*.43))
  if(a.throwing)focus.lerp(a.arm.localToWorld(a.rider.position.clone()),.46)
  const candidates=a.throwing?[[9,6,-9],[-9,6,-9],[5,5,-13],[-5,6,-13],[0,10,-14]]:[[-4.6,4.2,-10.8],[4.6,4.2,-10.8],[0,4,-12],[-7,6,-8],[7,6,-8],[0,10,-8]]
@@ -2298,14 +2313,14 @@ function poseRider(a,eye,lift,down,turn){
  torso.rotation.x=-.15*seat+.13*hang
  head.rotation.x=.24*hang
  for(const {thigh,shin,sleeve,wrist,side} of limbs){
-  const ride=boarding&&!a.throwing
+  const ride=!head.visible
   thigh.rotation.x=-1.52*seat-(.51+side*.28)*hang
   shin.rotation.x=1.54*seat+.96*hang
   sleeve.rotation.x=-.43*seat-.58*hang
   sleeve.rotation.z=side*(.12+.46*hang)
   wrist.rotation.x=-.23-.82*seat-.64*hang
   if(ride){
-   const swing=Math.sin(boarding.elapsed*5+side)*hang
+   const swing=Math.sin((boarding?.elapsed??a.t)*5+side)*hang
    thigh.rotation.x-=1.07*hang+.13*swing
    thigh.rotation.z=side*(.14*hang+.24*seat)
    shin.rotation.x-=.14*hang
