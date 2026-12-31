@@ -276,7 +276,7 @@ onkeydown=e=>{
  if(e.code==='KeyP'&&mech){chase=!chase;sound(310,.09);return}
  if(e.code==='KeyC'&&mech&&abilityCD<=0)activateKit()
  if(e.code==='KeyQ'&&rig&&!rig.drop&&pulse<=0)repel()
- if(mount){if(e.code==='Space')dismount();return}
+ if(mount){if(e.code==='Space'&&pull<.85)dismount();return}
  if(e.code==='Space'&&!mech&&!ground&&(normal||wallGrace>0)&&!hook){
   const n=normal||kickNormal
   v.addScaledVector(n,15-v.dot(n));v.y=11.8
@@ -612,7 +612,7 @@ function tick(dt){
  if(paintMode)$('top').innerHTML='<span style="color:'+palette[pigment]+'">● PAINT '+radii[brushSize]*2+'m</span> · LMB Shoot · RMB Erase · Wheel Colour · −/+ Size · K Clear · I Exit'+(sandboxFrozen?' · G Unfreeze':' · G Freeze')
  $('left').innerHTML='<strong>'+hp+'</strong> '+(mech?'HP • '+rig.shield+' SH':'HP')+' &nbsp; <b>'+rigLabel()+'</b>'
  $('right').innerHTML=mech?kitHud():reload?'RELOADING':(rail?'K-6':'VX-32')+' &nbsp; <strong>'+(sandbox?'∞':ammo)+'</strong>'+(sandbox?'':rail?' / 6':' / 32')
- $('hint').textContent=pilotHint()||batteryHint()||(bots.some(b=>!b.frozen&&b.lock)?'⚠ CANNON LOCK — MOVE':delay?'NEXT WAVE IN '+Math.ceil(delay):hook?'GRAPPLE':normal?'WALL RUN':slide>0?mech?'DASH':'SLIDE':'')
+ $('hint').textContent=(mount||hook?.walker?batteryHint():pilotHint()||batteryHint())||(bots.some(b=>!b.frozen&&b.lock)?'⚠ CANNON LOCK — MOVE':delay?'NEXT WAVE IN '+Math.ceil(delay):hook?'GRAPPLE':normal?'WALL RUN':slide>0?mech?'DASH':'SLIDE':'')
 }
 let last=performance.now()
 function frame(now){
@@ -1066,7 +1066,7 @@ function beginPull(b){
  }
  const hidden=[b.bar,b.guard,b.badge].filter(m=>m?.visible)
  for(const m of hidden)m.visible=false
- extraction={b,root,arms,hidden,base:b.cell.position.clone(),pose:0}
+ extraction={b,root,arms,hidden,base:b.cell.position.clone(),pose:0,elapsed:0,release:0}
 }
 function endPull(){
  if(!extraction)return
@@ -1080,7 +1080,10 @@ function animatePull(dt){
  if(!extraction)beginPull(mount)
  const state=extraction,{base,b,arms}=state
  const previous=state.pose
- const t=state.pose=keys.KeyE?pull/.85:Math.max(0,previous-dt*4.5)
+ state.elapsed+=dt
+ if(pull>=.85)state.release+=dt
+ const ready=.18*T.MathUtils.smoothstep(state.elapsed,0,.24)
+ const t=state.pose=ready+.30*(pull/.85)+.52*Math.min(1,state.release/.94)
  const ease=(a,c)=>T.MathUtils.smoothstep(t,a,c)
  const reach=ease(0,.32),grip=ease(.21,.41),lift=ease(.43,.94)
  if(previous<.35&&t>=.35)sound(240,.095)
@@ -1147,21 +1150,23 @@ function batteryTick(dt){
   }
  }
  if(!mount)return
+ cam.fov=76;cam.updateProjectionMatrix()
  if(!bots.includes(mount)){dismount();return}
- if(keys.KeyE)pull=Math.min(.85,pull+dt)
+ if(pull>=.85||keys.KeyE)pull=Math.min(.85,pull+dt)
  else pull=Math.max(0,pull-dt*3.825)
  animatePull(dt)
- if(pull>=.85&&keys.KeyE){
+ if(extraction.release>=.94){
   const victim=mount,top=victim.cell.getWorldPosition(new V())
   const packParts=new Set()
   victim.cell.traverse(m=>packParts.add(m))
   victim.remove(victim.cell);victim.hitParts=victim.hitParts.filter(m=>!packParts.has(m));victim.cell.visible=false
-  cell=true;burst(top,gold);sound(800,.3);dismount()
+  cell=true;notice='BATTERY STOLEN • +120 REPAIR AVAILABLE';noticeTime=2;burst(top,gold);sound(800,.3);dismount()
   damageBot(victim,12)
  }
 }
 function batteryHint(){
- if(mount)return 'HOLD E  •  '+(pull<.3?'GRAB BATTERY ':pull<.48?'UNLOCK ':'PULL FREE ')+Math.floor(100*pull/.85)+'%     SPACE  •  JUMP OFF'
+ if(mount&&pull>=.85)return 'BATTERY UNLOCKED  •  PULLING FREE'
+ if(mount)return 'HOLD E  •  '+(pull<.42?'GRAB BATTERY ':'UNLOCK BATTERY ')+Math.floor(100*pull/.85)+'%     SPACE  •  JUMP OFF'
  if(hook?.walker)return 'GRAPPLE LOCKED  •  HOLD RMB TO MOUNT'
  if(noticeTime>0)return notice
  if(cell&&!mech&&(!rig||rig.armor<400))return rig?'BRING BATTERY TO YOUR MECH':'BATTERY STORED  •  CALL YOUR MECH'
