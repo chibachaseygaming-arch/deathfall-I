@@ -156,6 +156,7 @@ function updateField(dt){
  if(!fieldPower)returnVolley()
 }
 function reset(){
+ endRepair()
  endPull()
  resetFront()
  stopField();fieldPower=1;wallGrace=kickTime=0;kickNormal=null
@@ -206,13 +207,13 @@ onmousemove=e=>{
   free.eye.rotation.x=T.MathUtils.clamp(free.eye.rotation.x-e.movementY*.0023,-1.57,1.57)
   return
  }
- if(live&&!finisher&&!boarding&&!leaving&&!rig?.ram?.throwArm){yaw-=e.movementX*.0023;pitch=T.MathUtils.clamp(pitch-e.movementY*.0023,-1.48,1.48)}}
+ if(live&&!repair&&!finisher&&!boarding&&!leaving&&!rig?.ram?.throwArm){yaw-=e.movementX*.0023;pitch=T.MathUtils.clamp(pitch-e.movementY*.0023,-1.48,1.48)}}
 const dir=()=>cam.getWorldDirection(new V())
 function aim(targets){scene.updateMatrixWorld();ray.set(cam.position,dir());return ray.intersectObjects(targets,false)[0]}
 oncontextmenu=e=>e.preventDefault()
 onmousedown=e=>{
  if(free)return
- if(!live||finisher||boarding||leaving||rig?.ram?.lift>0)return
+ if(!live||repair||finisher||boarding||leaving||rig?.ram?.lift>0)return
  if(paintMode){if(e.button===0||e.button===2){brush=e.button;paintStroke()}return}
  if(e.button===2&&mech&&!rig.reactor&&fieldPower>.1){catching=true;fire=false;return}
  if(!e.button&&!catching)fire=true
@@ -227,7 +228,7 @@ function releaseGrapple(){
 onmouseup=e=>{if(e.button===brush)stopBrush();if(!e.button)fire=false;if(e.button===2){returnVolley();releaseGrapple()}}
 onkeyup=e=>{keys[e.code]=false;if(free)free.keys[e.code]=false}
 onkeydown=e=>{
- if(!live||finisher||boarding||leaving||e.repeat)return
+ if(!live||repair||finisher||boarding||leaving||e.repeat)return
  if(sandbox&&e.code==='KeyN'){
   if(free)leaveFreecam()
   else if(!rig?.ram?.throwArm)enterFreecam()
@@ -527,6 +528,7 @@ function move(dt){
  if(hook)line(cam.localToWorld(new V(-.28,-.2,-.5)),hook,gold).life=.001
 }
 function tick(dt){
+ if(repair){advanceRepair(dt/gameRate());return}
  if(finisher){advanceFinisher(dt);return}
  strike=Math.max(0,strike-dt)
  if(leaving){lowerPilot(dt/gameRate());return}
@@ -541,6 +543,7 @@ function tick(dt){
  updateField(dt)
  updateCores(dt)
  batteryTick(dt)
+ if(repair)return
  if(mech)walkCycle+=dt*8
  const speed=mount?0:Math.round(p.distanceTo(lastPos)*3.6/dt)
  $('meter').dataset.chain=hopCount?'HOP × '+hopCount:'POWER SLIDE'
@@ -626,7 +629,7 @@ function frame(now){
   else paintStroke()
  }
  const transfer=rig?.ram?.throwArm||leaving
- const view=free?flyCamera(cameraDelta):finisher?finisher.camera:boarding?cam:transfer?transferCamera(transfer):drivingView()
+ const view=repair?repair.eye:free?flyCamera(cameraDelta):finisher?finisher.camera:boarding?cam:transfer?transferCamera(transfer):drivingView()
  if(transfer||view===cam){
   outside=false
   $('cross').style.left=$('cross').style.top='50%'
@@ -636,7 +639,10 @@ function frame(now){
  if(!live&&!$('hangar').hidden&&innerWidth>=820){
   renderer.setClearColor(0x171c30);renderer.clear()
  }else renderer.render(scene,view)
- if(!free)drawInterior()
+ if(repair){
+  const t=repair.t
+  $('seal').style.opacity=live?Math.max(1-T.MathUtils.smoothstep(t,0,.18),T.MathUtils.smoothstep(t,1.96,2.14)):0
+ }else if(!free)drawInterior()
  if(!live&&!$('hangar').hidden)previewMech(now)
  requestAnimationFrame(frame)
 }
@@ -910,17 +916,8 @@ function armHeavy(b,i){
   box(b,s*.97,.92,-.19,.77,.61,1.17,ink).unit=b
   for(let k=-1;k<=1;k++)box(b,s*.97+k*.19,.94,.41,.11,.29,.05,0xff701c,true).unit=b
  }
- b.cell=box(b,0,1.33,-.57,.62,.48,.6,gold,true);b.cell.unit=b
- for(let x of [-.23,.23])box(b.cell,x/.62,0,0,.13,1.08,1.06,ink)
  b.core=box(b,0,.1,.75,.4,.35,.1,red,true);b.core.unit=b
- // Carry handles are part of the removable pack.
- for(const side of [-1,1]){
-  for(const z of [-.25,.25])box(b.cell,side*.36,.64,z,.09,.29,.09,steel)
-  box(b.cell,side*.36,.78,0,.1,.105,.61,trim)
-  for(const z of [-.24,.24])box(b.cell,side*.36,.78,z,.11,.115,.045,ice,true)
- }
- box(b.cell,0,.51,0,.43,.04,.65,bezel)
- for(let i=-1;i<=1;i++)box(b.cell,0,.54,i*.16,.28,.026,.08,gold,true)
+ buildBattery(b)
  box(b,0,1.085,-.57,.68,.05,.64,bezel)
  styleChassis(b,sandbox?(enemyStyle++%11):[2,4,7,6,3,5,1,8,9,10][(mission()+i*3)%10],true)
 }
@@ -1039,8 +1036,20 @@ function heavyAI(b,dt){
  gunshot(.68,.22);b.timer=b.boss?1.95:3.6-wave*.3;b.lock=null
 }
 
-let extraction=null
-function beginPull(b){
+function buildBattery(b){
+ b.cell=box(b,0,1.33,-.57,.62,.48,.6,gold,true);b.cell.unit=b
+ for(let x of [-.23,.23])box(b.cell,x/.62,0,0,.13,1.08,1.06,ink)
+ // Carry handles are part of the removable pack.
+ for(const side of [-1,1]){
+  for(const z of [-.25,.25])box(b.cell,side*.36,.64,z,.09,.29,.09,steel)
+  box(b.cell,side*.36,.78,0,.1,.105,.61,trim)
+  for(const z of [-.24,.24])box(b.cell,side*.36,.78,z,.11,.115,.045,ice,true)
+ }
+ box(b.cell,0,.51,0,.43,.04,.65,bezel)
+ for(let i=-1;i<=1;i++)box(b.cell,0,.54,i*.16,.28,.026,.08,gold,true)
+}
+let extraction=null,repair=null
+function gripModel(b){
  const root=new T.Group();b.add(root)
  const arms=[]
  for(const side of [-1,1]){
@@ -1064,6 +1073,10 @@ function beginPull(b){
   const band=box(root,0,0,0,.14,.145,.013,ice,true)
   arms.push({hand,side,fingers,thumb,arm,cuff,band})
  }
+ return {root,arms}
+}
+function beginPull(b){
+ const {root,arms}=gripModel(b)
  const hidden=[b.bar,b.guard,b.badge].filter(m=>m?.visible)
  for(const m of hidden)m.visible=false
  extraction={b,root,arms,hidden,base:b.cell.position.clone(),pose:0,elapsed:0,release:0}
@@ -1097,6 +1110,16 @@ function animatePull(dt){
  pack.position.z-=.06*lift
  pack.rotation.y=.22*Math.sin(Math.PI*ease(.31,.66))
  pack.rotation.x=-.17*lift
+ poseBatteryGrip(pack,base,arms,reach,grip,lift)
+ state.root.visible=t>.01
+ const top=b.localToWorld(base.clone())
+ p.copy(top);p.y+=.42
+ const unit=b.scale.y/2.1
+ cam.position.copy(top).add(new V(0,2.06+.91*lift,-1.75-.65*lift).multiplyScalar(unit).applyQuaternion(b.quaternion))
+ cam.lookAt(pack.getWorldPosition(new V()).add(new V(0,(.47-.49*lift)*unit,0)))
+ cam.rotateZ(.035*Math.sin(Math.PI*ease(.32,.66)))
+}
+function poseBatteryGrip(pack,base,arms,reach,grip,lift){
  pack.updateMatrix()
  for(const {side,hand,fingers,thumb,arm,cuff,band} of arms){
   const target=new V(side*.36,.78,0).applyMatrix4(pack.matrix)
@@ -1112,13 +1135,6 @@ function animatePull(dt){
   cuff.position.lerpVectors(elbow,wrist,.88);band.position.lerpVectors(elbow,wrist,.81)
   cuff.quaternion.copy(arm.quaternion);band.quaternion.copy(arm.quaternion)
  }
- state.root.visible=t>.01
- const top=b.localToWorld(base.clone())
- p.copy(top);p.y+=.42
- const unit=b.scale.y/2.1
- cam.position.copy(top).add(new V(0,2.06+.91*lift,-1.75-.65*lift).multiplyScalar(unit).applyQuaternion(b.quaternion))
- cam.lookAt(pack.getWorldPosition(new V()).add(new V(0,(.47-.49*lift)*unit,0)))
- cam.rotateZ(.035*Math.sin(Math.PI*ease(.32,.66)))
 }
 function dismount(){
  endPull()
@@ -1126,17 +1142,88 @@ function dismount(){
  v.set(-Math.sin(yaw)*8,8,-Math.cos(yaw)*8);jumps=1;ground=false
  cam.rotation.set(pitch,yaw,0,'YXZ')
 }
+// The same pack, handles and articulated fingers are used for theft and repair.
+function startRepair(){
+ const bay=new T.Group(),eye=new T.PerspectiveCamera(73,cam.aspect,.025,4000)
+ if(mech){
+  // A recessed service tray below the cockpit instruments.
+  bay.position.copy(cam.position);bay.position.y+=36
+  scene.add(bay)
+  box(bay,0,-.34,0,6,.2,6,bezel)
+  box(bay,0,.34,.84,16,5,.14,trim)
+  box(bay,0,.91,.69,6,.12,.24,steel)
+  box(bay,0,.85,.56,3,.026,.02,ice,true)
+  box(bay,0,.39,.7,.8,.46,.13,bezel)
+  for(let j=0;j<6;j++)box(bay,0,.24+j*.06,.62,.69,.025,.045,steel)
+  for(const side of [-1,1]){
+   box(bay,side*1.4,.4,-.63,.24,3.4,3,trim)
+   box(bay,side*1.26,.3,-.17,.07,.03,2,kit().color,true)
+   box(bay,side*1.24,.1,-.17,.09,.23,2,steel)
+   box(bay,side*.83,.21,.71,.59,.52,.13,steel)
+   for(let i=0;i<5;i++)box(bay,side*.83,.06+i*.073,.63,.39-i*.046,.028,.02,ice,true)
+  }
+ }else{
+  rig.add(bay);bay.position.set(0,1.21,-1.12)
+  box(bay,0,-.3,.31,1.15,.24,1.26,steel)
+ }
+ buildBattery(bay)
+ const pack=bay.cell
+ const base=new V(0,.05,0)
+ const {root,arms}=gripModel(bay)
+ const locks=[],lights=[]
+ box(bay,0,-.21,0,1.18,.14,1.06,trim)
+ box(bay,0,-.135,0,.72,.02,.72,bezel)
+ for(const side of [-1,1]){
+  box(bay,side*.49,-.045,0,.18,.24,1,kit().color)
+  locks.push(box(bay,side*.46,.12,0,.14,.12,.54,steel))
+  for(let i=0;i<4;i++)lights.push(box(bay,side*.49,.08,-.34+i*.22,.11,.024,.13,amber,true))
+  for(let i=0;i<3;i++)box(bay,side*.26,-.12,-.07+i*.1,.064,.075,.05,amber,true)
+ }
+ repair={bay,eye,pack,base,arms,root,locks,lights,t:0,locked:false,visible:rig.visible}
+ gun.visible=false;rig.visible=!mech;fire=false;keys={};taps=0;hook=null
+ stopBrush();stopField()
+ $('hud').classList.add('entering')
+ sound(310,.16);advanceRepair(0)
+}
+function endRepair(){
+ if(!repair)return
+ repair.bay.removeFromParent()
+ if(rig)rig.visible=repair.visible
+ repair=null;gun.visible=!mech||!chase
+ $('seal').style.opacity=0
+ $('hud').classList.remove('entering')
+}
+function advanceRepair(dt){
+ const r=repair,{bay,eye,pack,base,arms,locks,lights}=r
+ const t=r.t+=dt,ease=(a,b)=>T.MathUtils.smoothstep(t,a,b)
+ const align=ease(.12,.74),insert=ease(.75,1.33),turn=ease(1.3,1.56),lock=ease(1.49,1.62)
+ const lift=1-insert
+ pack.position.copy(base)
+ pack.position.y+=.56*lift-.3*(1-align)
+ pack.position.z-=.78*(1-align)
+ pack.rotation.set(-.23*(1-align),.21*(1-turn),.13*(1-align))
+ poseBatteryGrip(pack,base,arms,1-ease(1.65,1.95),1-ease(1.56,1.79),lift)
+ locks.forEach((m,i)=>m.position.x=(i?1:-1)*(.475-.116*lock))
+ if(t>=1.31&&!r.seated){r.seated=true;sound(103,.19)}
+ if(t>=1.56&&!r.locked){
+  r.locked=true
+  const armor=mech?hp:rig.armor,gain=Math.min(120,400-armor)
+  rig.armor=armor+gain
+  if(mech)hp=rig.armor
+  cell=false;notice='BATTERY INSTALLED  +'+gain+' ARMOR';noticeTime=2.4
+  sound(900,.42)
+ }
+ for(let i=0;i<lights.length;i++)lights[i].material=terrainPaint(t>=1.56+(i%4)*.074?0x62ff9b:amber,true)
+ eye.position.copy(bay.localToWorld(new V(0,1.36+.12*lift,-1.24-.22*lift)))
+ eye.lookAt(bay.localToWorld(new V(0,.22+.33*lift,-.14*(1-align))))
+ eye.rotateZ(.04*(1-turn)*align)
+ eye.aspect=cam.aspect;eye.fov=Math.max(73,2*Math.atan(.83/cam.aspect)*180/Math.PI);eye.updateProjectionMatrix()
+ if(t>=2.14)endRepair()
+}
 function batteryTick(dt){
  noticeTime-=dt;remount-=dt
- if(cell&&rig&&!rig.reactor&&!rig.drop&&(mech||nearRig())){
-  let armor=mech?hp:rig.armor
-  if(armor<400){
-   let gain=Math.min(120,400-armor)
-   if(mech)hp+=gain
-   else rig.armor+=gain
-   cell=false;notice='BATTERY INSTALLED  +'+gain+' ARMOR';noticeTime=2
-   sound(900,.42)
-  }
+ if(cell&&rig&&!rig.reactor&&!rig.ram&&!rig.drop&&!free&&(mech||nearRig())&&(mech?hp:rig.armor)<400){
+  startRepair();return
  }
  if(!mount&&!cell&&!mech&&!ground&&!rig?.ram&&remount<=0){
   for(const b of bots){
@@ -1406,7 +1493,7 @@ function paintRig(body=rig){
  })
 }
 function cycleRig(step){
- if(!live||finisher||boarding||leaving||!sandbox||rig?.ram)return
+ if(!live||repair||finisher||boarding||leaving||!sandbox||rig?.ram)return
  stopCore(rig)
  equip((selected+step+kits.length)%kits.length)
  if(rig)paintRig()
@@ -1417,6 +1504,7 @@ function cycleRig(step){
 }
 let lastWheel=-1
 onwheel=e=>{
+ if(repair)return
  if(free){free.speed=T.MathUtils.clamp(free.speed*Math.pow(1.3,-Math.sign(e.deltaY)),2,160);return}
  if(!sandbox||!live||!e.deltaY||time-lastWheel<.12)return
  if(paintMode){pigment=(pigment+Math.sign(e.deltaY)+palette.length)%palette.length;return}
