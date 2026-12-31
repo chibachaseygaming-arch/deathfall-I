@@ -671,6 +671,7 @@ function frame(now){
   outside=false
   $('cross').style.left=$('cross').style.top='50%'
  }
+ updateSeeker()
  sky.position.copy(view.position)
  renderer.autoClear=true
  if(!live&&!$('hangar').hidden&&innerWidth>=820){
@@ -3693,15 +3694,56 @@ function placeArsenal(){
   scene.add(crate);arsenal.push(crate)
  }
 }
+const lockBox=document.createElement('div')
+lockBox.style.cssText='position:absolute;transform:translate(-50%,-50%);border:2px solid #ff263d;box-shadow:0 0 6px #ff122477,inset 0 0 6px #ff122477;pointer-events:none'
+lockBox.innerHTML='<span style="position:absolute;left:50%;transform:translateX(-50%);top:4px;background:#bf1027;color:white;font:bold 12px monospace;padding:3px 7px;letter-spacing:2px">LOCKED</span>'
+lockBox.hidden=true
+$('hud').append(lockBox)
+let seekerLock=null,nextPing=0
+function seekerTarget(){
+ const heading=dir(),origin=cam.position
+ let best=null,score=0
+ for(const b of bots){
+  if(!b.heavy)continue
+  const offset=b.position.clone().sub(origin),distance=offset.length()
+  const dot=heading.dot(offset.normalize())
+  // Include the Titan's torso even when the pilot aims below its center.
+  const radius=b.scale.y*1.55
+  if(dot<=score||distance>385||(dot<.995&&distance*Math.sqrt(Math.max(0,1-dot*dot))>radius))continue
+  if(!openPath(origin,b.position))continue
+  best=b;score=dot
+ }
+ return best
+}
+function updateSeeker(){
+ const b=live&&launcher===2&&!mech&&!mount&&!free&&!repair&&!finisher&&!boarding&&!leaving&&!rig?.ram?seekerTarget():null
+ lockBox.hidden=!b
+ if(!b){seekerLock=null;return}
+ if(ac&&(b!==seekerLock||ac.currentTime>=nextPing)){
+  const t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain()
+  o.frequency.value=1150
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.065,t+.006)
+  g.gain.exponentialRampToValueAtTime(.0001,t+.095)
+  o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.1)
+  nextPing=t+.48
+ }
+ seekerLock=b
+ cam.updateMatrixWorld()
+ const center=b.position.clone().project(cam)
+ const depth=-b.position.clone().applyMatrix4(cam.matrixWorldInverse).z
+ const size=T.MathUtils.clamp(innerHeight*cam.projectionMatrix.elements[5]*2.45*b.scale.y/depth,84,Math.max(84,Math.min(innerHeight,innerWidth)-12))
+ const clamp=(x,max)=>T.MathUtils.clamp(x,size/2+4,max-size/2-4)+'px'
+ lockBox.style.left=clamp((1+center.x)*innerWidth/2,innerWidth)
+ lockBox.style.top=clamp((1-center.y)*innerHeight/2,innerHeight)
+ lockBox.style.width=lockBox.style.height=size+'px'
+}
 function fireRocket(kind){
  const color=launchColors[kind],damage=kind===1?110:78
  cd=kind===1?1.12:.74
  if(!sandbox&&!--ammo)reload=1.65
  sound(95,.32);gunshot(.82,.55,cd)
  const rocket=new T.Group(),heading=dir(),origin=cam.position.clone()
- const target=kind===2?bots.filter(b=>b.heavy&&openPath(origin,b.position))
-  .map(b=>({b,dot:b.position.clone().sub(origin).normalize().dot(heading)}))
-  .sort((a,b)=>b.dot-a.dot).find(o=>o.dot>.965)?.b:null
+ const target=kind===2?seekerTarget():null
  rocket.position.copy(origin)
  box(rocket,0,0,0,.16,.16,.62,ink)
  box(rocket,0,0,-.36,.13,.13,.24,color,true)
