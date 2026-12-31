@@ -172,9 +172,11 @@ function updateField(dt){
  if(!fieldPower)returnVolley()
 }
 function reset(){
+ clearBase()
  stuntTime=0;showStunt(0)
  if(jet)leaveJet()
  clearChute()
+ if(airframe?.bandit)airframe=null
  endRepair()
  endPull()
  resetFront()
@@ -250,6 +252,12 @@ onmouseup=e=>{if(e.button===brush)stopBrush();if(!e.button)fire=false;if(e.butto
 onkeyup=e=>{keys[e.code]=false;if(free)free.keys[e.code]=false}
 onkeydown=e=>{
  if(!live||repair||finisher||boarding||leaving||e.repeat)return
+ if(!free&&sandbox&&e.code==='Digit7'){createBase();return}
+ if(e.code==='KeyE'){
+  if(insideBase()){keys.KeyE=true;return}
+  const target=hijackTarget()
+  if(target){hijack(target);return}
+ }
  if(!free&&e.code==='Digit5'&&!mech&&!mount&&!rig?.ram){
   if(jet)leaveJet()
   else if(chute){
@@ -440,6 +448,7 @@ function shoot(){
    ember(muzzle,new V(0,.4,0),.29,.085)
   }
  }else for(let g of gun.children)line(g.localToWorld(new V(0,0,-.5)),at,mech?k.color:ice,mech?Math.min(.18,k.interval*.24):.018)
+ if(disableCockpit(a?.object))return
  if(a?.object.unit&&catchEnemyShots(a.object.unit,cam.position,1,mech?k.damage:rail?12:1))return
  if(!mech){
   const flash=box(scene,...gun.children[0].localToWorld(new V(0,0,rail?-.88:-.55)).toArray(),.115,.095,.16,rail?0xff8f28:0xffdd77,true)
@@ -622,7 +631,7 @@ function buildJet(){
  panel([[0,-5],[-.88,-.6],[-.7,3],[.7,3],[.88,-.6]],titanium)
  box(plane,0,.22,0,1,.45,5.4,blue)
  const hood=box(plane,0,.61,-1,.92,.62,2.6,0x12617e)
- hood.geometry=jointGeo
+ hood.geometry=jointGeo;plane.canopy=hood
  box(plane,0,.48,1.4,.56,.28,2.35,ink)
  plane.plumes=[]
  for(const d of [-1,1]){
@@ -864,6 +873,7 @@ function jetCannon(){
  for(const d of [-1,1])line(airframe.localToWorld(new V(d*2.5,-.15,-.7)),at,gold,.065)
  gunshot(.68,.35,cd)
  const b=impact?.object.unit
+ if(disableCockpit(impact?.object))return
  if(b&&!catchEnemyShots(b,p,2,5)){playerHit(b,10);hit=.12}
  if(glass.includes(impact?.object))breakPane(impact.object)
 }
@@ -927,6 +937,7 @@ function tick(dt){
  updateRelay(dt)
  updateFront(dt)
  airWarning()
+ baseTick(dt)
  if(!sandbox&&!bots.length){
   if(wave===waveCount()){
    if(!rig?.ram&&!relays.length&&!effects.some(o=>o.wreck||o.flash))if(finishObjective(dt))return
@@ -937,7 +948,7 @@ function tick(dt){
  }
  for(let b of bots){
  if(b.reactor||b.frozen||b.stun>time)continue
- if(b.bandit){dogfight(b,dt);continue}
+ if(b.bandit){if(!b.disabled)dogfight(b,dt);continue}
  if(b.pilot){pilotAI(b,dt);continue}
  if(b.heavy){if(b!==mount)heavyAI(b,dt);continue}
  let q=b.position,d=cam.position.clone().sub(q),dist=d.length()
@@ -969,6 +980,9 @@ function tick(dt){
   $('right').textContent='RMB MISSILE '+(jet.ready<=time?'READY':(jet.ready-time).toFixed(1)+'s')
   $('hint').textContent='W THROTTLE   S BRAKE   A/D BANK   SHIFT BOOST   SPACE/CTRL ALTITUDE   5 EJECT'+(sandbox?'   6 ENEMY JET':'')
  }
+ if(!sandbox&&base&&!base.destroyed&&!bots.length)$('task').textContent='FINAL OBJECTIVE  /  DESTROY THE AIRBASE'
+ if(hijackTarget())$('hint').textContent='COCKPIT DISABLED  /  E TO HIJACK'
+ else if(jet&&airframe.bandit)$('right').textContent='CAPTURED  /  '+$('right').textContent
 }
 let last=performance.now()
 function frame(now){
@@ -1190,7 +1204,7 @@ $('dev').onclick=()=>{
  $('status').textContent='SANDBOX'
  reset();refreshHangar()
  $('campaign').hidden=true;$('hangar').hidden=false
- $('brief').textContent='6 Enemy jet / N Freecam · I Titan paintballs • B Building · V Wall · T Rotate · H Height · Z Undo · X Clear'
+ $('brief').textContent='6 Enemy jet / Shoot orange canopy + E to hijack / 7 Airbase / N Freecam · I Titan paintballs • B Building · V Wall · T Rotate · H Height · Z Undo · X Clear'
  $('start').textContent='DEPLOY IN SANDBOX ↗'
 }
 // Campaign setup runs after the gameplay declarations.
@@ -2051,7 +2065,7 @@ function updateRelay(dt){
 }
 function brief(){
  $('status').textContent=sectorName()+'  •  '+cleared+'/100 CLEARED'
- $('brief').innerHTML=(stage()===10?'Defeat the command walker in the final wave.':'Clear '+waveCount()+' wave'+(waveCount()>1?'s':'')+'.'+(relays.length?' Hold each lime ring for 2 seconds.':''))+(needsEvac()?' Reach the dropship after combat.':'')+'<br>Fireteam Kestrel • '+orders[mission()]
+ $('brief').innerHTML=(stage()===10?'Defeat the command walker in the final wave.':'Clear '+waveCount()+' wave'+(waveCount()>1?'s':'')+'.'+(relays.length?' Hold each lime ring for 2 seconds.':''))+(levelIndex===99?' Destroy the airbase.':'')+(needsEvac()?' Reach the dropship after combat.':'')+'<br>Fireteam Kestrel • '+orders[mission()]
 }
 function completeSector(){
  if(sandbox)return finish('SANDBOX CLEAR')
@@ -2242,9 +2256,109 @@ function crashBandit(b,origin){
   }
  }
 }
+let base=null
+function clearBase(){
+ if(!base)return
+ scene.remove(base.group)
+ for(const w of base.parts)if(walls.includes(w))remove(walls,w)
+ base=null
+}
+function createBase(){
+ if(base&&!base.destroyed)return
+ clearBase()
+ const group=new T.Group()
+ const origin=sandbox?p:sectorOrigin
+ const x=T.MathUtils.clamp(origin.x,-935,935),z=origin.z< -745?origin.z+180:origin.z-180
+ group.position.set(x,0,z);scene.add(group)
+ base={group,parts:[],charge:0,fuse:0,destroyed:false}
+ function block(dx,dz,w,h,d,y=h/2){
+  const m=wall(x+dx,z+dz,w,h,d)
+  m.position.y=y;m.basePart=true;base.parts.push(m);return m
+ }
+ box(group,0,.06,58,24,.09,88,0x283444)
+ for(let i=0;i<10;i++)box(group,0,.13,23+i*8,.48,.03,4,0xe9efe4,true)
+ for(const side of [-1,1]){
+  block(side*17,0,1,14,32)
+  block(side*12,16,10,14,1)
+  block(side*34,-3,16,9,24)
+  for(let i=0;i<12;i++)box(group,side*11,.22,18+i*7,.48,.28,.55,ice,true)
+  for(let i=0;i<5;i++)box(group,side*7,1+i*2,16.6,.48,1.5,.5,gold,true)
+  const parked=buildJet();parked.position.set(side*9,1.3,0);group.add(parked)
+ }
+ block(0,-16,35,14,1);block(0,0,36,1,34,14)
+ block(36,21,6,26,6);block(36,21,12,5,11,27)
+ box(group,36,27,21,12.1,2,11.1,ice,true)
+ box(group,36,34,21,.45,11,.45,ink)
+ box(group,36,40,21,1,1,1,red,true)
+ box(group,0,15,0,.25,42,.25,gold,true)
+ box(group,0,1,0,2,2,2,ink)
+ box(group,0,1.4,1.04,1.6,.74,.1,red,true)
+ const ring=new T.Mesh(relayRing,relayMat);group.add(ring);ring.rotation.x=-Math.PI/2;ring.position.y=.18
+ scene.updateMatrixWorld()
+ if(!sandbox)for(let i=0;i<2;i++)spawnBandit()
+}
+function insideBase(){
+ return base&&!base.destroyed&&!jet&&!mech&&!mount&&!chute&&!free&&ground&&p.distanceTo(base.group.position)<4
+}
+function baseTick(dt){
+ if(!base||base.destroyed)return
+ const q=base.group.position,d=q.clone().sub(p)
+ const arrow=['↑','↖','←','↙','↓','↘','→','↗'][(Math.round((Math.atan2(-d.x,-d.z)-yaw)*4/Math.PI)%8+8)%8]
+ let msg='AIRBASE '+arrow+' '+Math.ceil(d.length())+' m  /  ENTER THE LIT HANGAR ON FOOT'
+ if(!base.fuse){
+  base.charge=insideBase()&&keys.KeyE?base.charge+dt:0
+  if(insideBase())msg='HOLD E TO PLANT CHARGE  '+Math.min(100,Math.floor(base.charge*50))+'%'
+  if(base.charge>=2){base.fuse=8;sound(780,.45)}
+ }else{
+  base.fuse-=dt
+  msg='CLEAR THE AIRBASE  /  '+Math.ceil(base.fuse)+'s  /  '+(d.length()>45?'SAFE':'GET 45 m AWAY')
+  if(base.fuse<=0){
+   base.destroyed=true
+   for(const w of base.parts){
+    if(walls.includes(w))remove(walls,w)
+    burst(w.position,0xff8120)
+   }
+   scene.remove(base.group)
+   for(const x of [-34,-12,0,12,34])detonate(q.clone().add(new V(x,1,0)),true)
+   if(d.length()<=45){if(mech)damageRig(180);else hp-=100;hurt=.5}
+   msg='AIRBASE DESTROYED'
+   notice=msg;noticeTime=3
+  }
+ }
+ $('radio').textContent=($('radio').textContent?$('radio').textContent+' / ':'')+msg
+}
+function disableCockpit(obj){
+ const b=obj?.unit
+ if(!b?.bandit||b.disabled||b.canopy!==obj)return false
+ b.disabled=true;b.progress=0;fire=false;hit=.18
+ obj.material=terrainPaint(ice,true)
+ burst(obj.getWorldPosition(new V()),ice);sound(570,.25)
+ return true
+}
+function hijackTarget(){
+ if(mech||mount||free||rig?.ram||chute?.returning)return
+ const forward=dir()
+ return bots.find(b=>{
+  if(!b.disabled)return false
+  const delta=b.position.clone().sub(cam.position)
+  return delta.length()<300&&(delta.length()<10||delta.normalize().dot(forward)>.91)&&openPath(cam.position,b.position)
+ })
+}
+function hijack(b){
+ if(jet)leaveJet()
+ clearChute()
+ remove(bots,b)
+ airframe=b;scene.add(b);b.bar.visible=false
+ b.canopy.material=terrainPaint(0x12617e)
+ canopy??=buildChute();canopy.visible=false
+ const facing=Math.atan2(-b.heading.x,-b.heading.z)
+ chute={returning:true,start:p.clone(),duration:.75,t:0,speed:0,age:4,direction:b.heading,yaw:facing,pitch:0,bank:0,ready:0}
+ hook=null;ground=false;keys={};fire=false;gun.visible=false;sound(680,.32)
+}
 function spawnBandit(){
  const b=buildJet(),n=bots.filter(o=>o.bandit).length
- b.bandit=true;b.frozen=sandboxFrozen;b.hp=b.maxHP=100
+ b.canopy.material=terrainPaint(0xff8b21,true);b.canopy.scale.multiplyScalar(1.35)
+ b.bandit=true;b.frozen=sandbox&&sandboxFrozen;b.hp=b.maxHP=100
  b.progress=0;b.nextShot=0;b.escape=0;b.side=n%2?1:-1
  const ahead=dir().applyAxisAngle(new V(0,1,0),n?b.side*(.34+.23*Math.floor(n/2)):0)
  b.position.copy(cam.position).addScaledVector(ahead,145)
@@ -2374,7 +2488,8 @@ function buildKey(code){
   buildHeight=buildHeight===16?28:buildHeight===28?8:16
   notice='HEIGHT '+buildHeight+'m'
  }else if(code==='KeyX'||code==='KeyZ'){
-  const targets=code==='KeyX'?walls.slice():walls.filter(w=>w.built===walls.at(-1).built)
+  const editable=walls.filter(w=>!w.basePart)
+  const targets=code==='KeyX'?editable:editable.filter(w=>w.built===editable.at(-1).built)
   trimScars(new Set(targets.map(w=>w.built)),[])
   for(const w of targets){
    if(hook?.anchor===w)releaseGrapple()
@@ -3415,6 +3530,7 @@ function createLandscape(id){
  function prop(x,z,k){
   const u=x-cx,v=z-cz
   const relayRange=75+stage()*6
+  if(levelIndex===99&&Math.abs(u)<55&&v< -72&&v> -215)return
   if(Math.hypot(u, v+relayRange)<rSafe(k)||Math.hypot(Math.abs(u)-relayRange,v-3)<rSafe(k))return
   if(Math.max(Math.abs(x),Math.abs(z))>980||Math.abs(u)<6||Math.abs(v-3)<6||Math.abs(u)<54&&Math.abs(v)<68)return
   const h=k*(12+rnd()*20),r=k*(3+rnd()*4)
@@ -4142,7 +4258,7 @@ function seekerTarget(){
  const heading=dir(),origin=cam.position
  let best=null,score=0
  for(const b of bots){
-  if(!b.heavy&&!b.bandit)continue
+  if((!b.heavy&&!b.bandit)||b.disabled)continue
   const offset=b.position.clone().sub(origin),distance=offset.length()
   const dot=heading.dot(offset.normalize())
   // Include the Titan's torso even when the pilot aims below its center.
@@ -4200,6 +4316,7 @@ function fireRocket(kind){
   line(from,rocket.position,color,.055)
   if(!impact)return false
   const obj=impact.object,at=impact.point
+  if(disableCockpit(obj))return true
   if(obj.unit&&catchEnemyShots(obj.unit,origin,1,damage))return true
   if(glass.includes(obj))breakPane(obj)
   if(obj.unit?.bandit)burst(at,0xff7620)
@@ -4334,6 +4451,7 @@ function drawRadar(){
  }else dot(b.position,b.reactor?'#ffb73b':'#ff4d53',b.heavy?9:5)
  for(const u of squad)dot(u.position,'#51f5ff',5)
  for(const r of relays)dot(r.position,'#deff46',8)
+ if(base&&!base.destroyed)dot(base.group.position,gold,11)
  if(evac)dot(evac.position,'#deff46',10)
  if(rig&&!mech)dot(rig.position,'#58f7ff',9)
  dot(p,'white',6);c.restore()
@@ -4348,6 +4466,10 @@ function updateFront(dt){
  $('radio').textContent=danger?'⚠ '+kits[danger.weaponId].name+' • '+danger.cast.type.name+' • '+(danger.cast.delay>0?danger.cast.type.counter: 'ACTIVE'):!sandbox&&time<4?'KESTREL  /  '+orders[mission()].toUpperCase():''
 }
 function finishObjective(dt){
+ if(levelIndex===99){
+  if(!base)createBase()
+  if(!base.destroyed)return false
+ }
  if(!needsEvac()){completeSector();return true}
  if(!evac){
   evac=new T.Group();scene.add(evac)
