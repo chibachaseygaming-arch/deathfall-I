@@ -179,9 +179,9 @@ function reset(){
  mount=null;cell=false;pull=remount=noticeTime=0;gun.visible=true
  if(rig){scene.remove(rig,rig.pad);rig=null}
  for(let a of [glass,bots,effects])while(a.length)remove(a,a[0])
- panes();weapon(false);p=sandbox?new V():sectorOrigin.clone().add(new V(0,0,60));v=new V();keys={};hp=100;ammo=32
+ panes();launcher=0;owned.clear();weapon(false);p=sandbox?new V():sectorOrigin.clone().add(new V(0,0,60));v=new V();keys={};hp=100;ammo=32
  yaw=pitch=charge=mech=wave=kills=reload=cd=slide=dash=jumps=time=delay=hurt=hit=0
- charge=100;ground=true;normal=hook=null;fire=end=false;if(!sandbox){spawn();deploySquad()}
+ placeArsenal();charge=100;ground=true;normal=hook=null;fire=end=false;if(!sandbox){spawn();deploySquad()}
  if(!sandbox)brief()
  else $("brief").textContent="Sandbox • 1–3 Spawn • G Freeze/unfreeze • 0 Clear"
 }
@@ -264,8 +264,22 @@ onkeydown=e=>{
  if(sandbox&&/^Digit[0123]$/.test(e.code)){sandboxTarget(Number(e.code.slice(-1)));return}
  if(mech&&rig.reactor&&e.code!=='KeyE'&&e.code!=='KeyP')return
  if(e.code==='KeyO'){firstExit=!firstExit;notice=firstExit?'EXIT • FIRST PERSON':'EXIT • EXTERIOR';noticeTime=2;return}
+ if(!mount&&!mech&&!reload&&e.code==='Digit4'){
+  const crate=nearArsenal()
+  if(crate)owned.add(crate.kind)
+  const next=crate?.kind||[...owned].find(id=>id!==launcher)
+  if(next===launcher||(!next&&launcher))return
+  if(!next){notice='FIND A WEAPON CRATE ON RADAR';noticeTime=2;return}
+  mags[launcher?launcher+1:rail?1:0]=ammo
+  launcher=next;ammo=mags[next+1];weapon(false);cd=Math.max(cd,.26);sound(640,.15);return
+ }
  if(!mount&&!mech&&e.code==='KeyU'&&!reload){
-  mags[rail?1:0]=ammo;rail=!rail;ammo=mags[rail?1:0];weapon(false);cd=.24;sound(420);return
+  if(launcher){
+   mags[launcher+1]=ammo;launcher=0
+  }else{
+   mags[rail?1:0]=ammo;rail=!rail
+  }
+  ammo=mags[rail?1:0];weapon(false);cd=Math.max(cd,.24);sound(420);return
  }
  if(!mount&&!mech&&e.code==='KeyC'&&surgeReady<=time){
   surgeEnd=time+3.2;surgeReady=time+(sandbox?3.2:13)
@@ -311,7 +325,7 @@ onkeydown=e=>{
  if(!mech)carry=true
  sound(180)
  }
- if(e.code==='KeyR'&&!sandbox&&!mech&&ammo<(rail?6:32)&&!reload)reload=1.1
+ if(e.code==='KeyR'&&!sandbox&&!mech&&ammo<capacity()&&!reload)reload=1.1
  if(e.code==='KeyM')callRig()
  if(e.code==='KeyF')melee()
  if(e.code==='KeyE'){if(mech)tapEject();else board()}
@@ -328,8 +342,8 @@ function line(a,b,c,w=.025){
 }
 function breakPane(o){burst(o.position,ice);remove(glass,o);sound(1200)}
 // Pilot hits deplete the same reserve as the passive reactor burn.
-function playerHit(b,amount){
- if(mech||!b.reactor)return damageBot(b,amount)
+function playerHit(b,amount,pilotRocket=false){
+ if((mech&&!pilotRocket)||!b.reactor)return damageBot(b,amount)
  b.reactor=Math.max(0,b.reactor-amount*burnSeconds/120)
  b.bar.scale.x=2*b.reactor/burnSeconds
  hit=.16
@@ -372,6 +386,7 @@ function damageBot(b,amount,disableEjection=false,blastOrigin=null){
 }
 function shoot(){
  lastShot=time
+ if(!mech&&launcher)return fireRocket(launcher)
  const k=kit(),powered=mech&&boost>0
  cd=mech?k.interval*(powered&&selected===1?.44:1):rail?.62:.085;gunshot(mech?.78:rail?.52:1,mech?.48:.38,cd)
  if(!sandbox&&!mech&&!--ammo)reload=1.1
@@ -560,7 +575,7 @@ function tick(dt){
  abilityCD-=dt;boost-=dt; pulse-=dt;time+=dt;dash-=dt;slide-=dt;cd-=dt;hurt-=dt;hit-=dt
  if(mech&&taps&&(tapRemaining-=dt/gameRate())<=0){beginExit();return}
  updateRig(dt)
- if(reload&&(reload=Math.max(0,reload-dt))===0)ammo=rail?6:32
+ if(reload&&(reload=Math.max(0,reload-dt))===0)ammo=capacity()
  if(!mount)move(dt)
  updateField(dt)
  updateCores(dt)
@@ -636,7 +651,7 @@ function tick(dt){
  $('top').innerHTML=sandbox?'SANDBOX • '+bots.length+(sandboxFrozen?' FROZEN':' ACTIVE')+(slowMotion?' • <b>[L] SLOW MOTION ×0.2</b>':' • [L] Slow motion • [N] Freecam'):sectorName()+'  •  WAVE '+wave+'/'+waveCount()+' &nbsp; ◆ &nbsp; '+bots.length+' HOSTILES &nbsp; ◆ &nbsp; '+bots.filter(b=>b.heavy).length+' HEAVY'
  if(paintMode)$('top').innerHTML='<span style="color:'+palette[pigment]+'">● PAINT '+radii[brushSize]*2+'m</span> · LMB Shoot · RMB Erase · Wheel Colour · −/+ Size · K Clear · I Exit'+(sandboxFrozen?' · G Unfreeze':' · G Freeze')
  $('left').innerHTML='<strong>'+hp+'</strong> '+(mech?'HP • '+rig.shield+' SH':'HP')+' &nbsp; <b>'+rigLabel()+'</b>'
- $('right').innerHTML=mech?kitHud():reload?'RELOADING':(rail?'K-6':'VX-32')+' &nbsp; <strong>'+(sandbox?'∞':ammo)+'</strong>'+(sandbox?'':rail?' / 6':' / 32')
+ $('right').innerHTML=mech?kitHud():reload?'RELOADING':(launchNames[launcher]||(rail?'K-6':'VX-32'))+' &nbsp; <strong>'+(sandbox?'∞':ammo)+'</strong>'+(sandbox?'':' / '+capacity())
  $('hint').textContent=(mount||hook?.walker?batteryHint():pilotHint()||batteryHint())||(bots.some(b=>!b.frozen&&b.lock)?'⚠ CANNON LOCK — MOVE':delay?'NEXT WAVE IN '+Math.ceil(delay):hook?'GRAPPLE':normal?'WALL RUN':slide>0?mech?'DASH':'SLIDE':'')
 }
 let last=performance.now()
@@ -1415,6 +1430,8 @@ function pilotAI(b,dt){
  }
 }
 function pilotHint(){
+ const crate=!mech&&nearArsenal()
+ if(crate)return '[4] EQUIP '+launchNames[crate.kind]+'  |  '+(crate.kind===1?'HEAVY ROCKET':'GUIDED ROCKET')
  if(catching)return 'FIELD '+Math.ceil(fieldPower*100)+'% • '+storedShots+' ROUNDS • RELEASE RMB TO RETURN FIRE'
 
  if(mech&&rig?.reactor)return 'REACTOR CRITICAL • E EXIT / E ×3 OVERLOAD'
@@ -3633,7 +3650,7 @@ function flyCamera(dt){
 }
 
 // Frontline systems
-let liftOffset=0,rail=false,mags=[32,6],lean=0,surgeEnd=0,surgeReady=0,firstExit=true,core=0,coreEnd=0
+let liftOffset=0,rail=false,mags=[32,6,2,3],lean=0,surgeEnd=0,surgeReady=0,firstExit=true,core=0,coreEnd=0
 const squad=[],stationSkins=[]
 const orders=['Cut through the timber line.','Break the polar blockade.','Secure the orbital docks.','Clear the red basin.','Take back the freight district.','Breach the elevated city.','Destroy the caldera guard.','Sweep the ruined outpost.','Secure the crystal fields.','End the siege at midnight.']
 const needsEvac=()=>[3,6,10].includes(stage())
@@ -3642,11 +3659,94 @@ function resetFront(){
  for(const u of squad)scene.remove(u)
  squad.length=0
  if(evac)scene.remove(evac)
- evac=null;liftOffset=0;rail=false;mags=[32,6];lean=surgeEnd=surgeReady=coreEnd=radarAt=0
+ evac=null;liftOffset=0;rail=false;mags=[32,6,2,3];lean=surgeEnd=surgeReady=coreEnd=radarAt=0
  core=sandbox?100:0;lastShot=-10
  $('radio').textContent=$('gear').textContent=''
 }
+const arsenal=[],owned=new Set(),launchNames=['','BREAKER','SEEKER'],launchColors=[0,0xffad32,ice]
+let launcher=0
+function capacity(){return launcher===1?2:launcher===2?3:rail?6:32}
+function nearArsenal(){
+ return arsenal.find(o=>p.distanceTo(o.position)<3.6&&openPath(cam.position,o.position))
+}
+function placeArsenal(){
+ while(arsenal.length)scene.remove(arsenal.pop())
+ scene.updateMatrixWorld()
+ const bounds=walls.map(w=>new T.Box3().setFromObject(w).expandByScalar(2))
+ for(const [x,z,kind] of [[-11,-10,1],[11,-10,2],[42,-64,1],[-42,-64,2]]){
+  const crate=new T.Group(),color=launchColors[kind]
+  crate.kind=kind
+  for(let i=0;i<48;i++){
+   crate.position.copy(p).add(new V(x+Math.cos(i*2.4)*i*.55,.55,z+Math.sin(i*2.4)*i*.55))
+   if(!bounds.some(b=>b.containsPoint(crate.position))&&arsenal.every(a=>a.position.distanceTo(crate.position)>6))break
+  }
+  box(crate,0,0,0,2.1,1,1.18,ink)
+  box(crate,0,.48,0,2.22,.18,1.28,blue)
+  box(crate,0,.34,0,2.18,.065,1.24,color,true)
+  for(const side of [-1,1]){
+   box(crate,side*.77,0,0,.13,1.16,1.32,color,true)
+   box(crate,0,0,side*.61,.84,.14,.05,color,true)
+   box(crate,-.22,-.13,side*.61,.17,.25,.05,color,true)
+   box(crate,0,.12,side*.61,.28,.09,.05,color,true)
+   box(crate,side*.18,1.47,0,.52,.1,.11,color,true).rotation.z=side*.6
+  }
+  scene.add(crate);arsenal.push(crate)
+ }
+}
+function fireRocket(kind){
+ const color=launchColors[kind],damage=kind===1?110:78
+ cd=kind===1?1.12:.74
+ if(!sandbox&&!--ammo)reload=1.65
+ sound(95,.32);gunshot(.82,.55,cd)
+ const rocket=new T.Group(),heading=dir(),origin=cam.position.clone()
+ const target=kind===2?bots.filter(b=>b.heavy&&openPath(origin,b.position))
+  .map(b=>({b,dot:b.position.clone().sub(origin).normalize().dot(heading)}))
+  .sort((a,b)=>b.dot-a.dot).find(o=>o.dot>.965)?.b:null
+ rocket.position.copy(origin)
+ box(rocket,0,0,0,.16,.16,.62,ink)
+ box(rocket,0,0,-.36,.13,.13,.24,color,true)
+ scene.add(rocket);effects.push(rocket)
+ let age=0
+ rocket.animate=dt=>{
+  age+=dt
+  if(age>5)return true
+  if(target&&bots.includes(target))heading.lerp(target.position.clone().sub(rocket.position).normalize(),Math.min(1,dt*9)).normalize()
+  const step=dt*(kind===1?110:78),from=rocket.position.clone()
+  scene.updateMatrixWorld()
+  const impact=new T.Raycaster(from,heading,0,step).intersectObjects(fireTargets(),false)[0]
+  rocket.position.copy(impact?.point||from.clone().addScaledVector(heading,step))
+  rocket.lookAt(rocket.position.clone().add(heading))
+  line(from,rocket.position,color,.055)
+  if(!impact)return false
+  const obj=impact.object,at=impact.point
+  if(obj.unit&&catchEnemyShots(obj.unit,origin,1,damage))return true
+  if(glass.includes(obj))breakPane(obj)
+  detonate(at,false)
+  for(const b of [...bots]){
+   const d=b.position.distanceTo(at)
+   if(b!==obj.unit&&(d>=6||!openPath(from,b.position)))continue
+   const power=b===obj.unit?damage:Math.ceil(damage*.5*(1-d/6))
+   playerHit(b,b.heavy?power:Math.min(12,power),true);hit=.16
+  }
+  return true
+ }
+}
 function detailRifle(g){
+ if(launcher){
+  g.clear()
+  const c=launchColors[launcher]
+  box(g,0,-.12,0,.2,.2,.54,ink)
+  for(const x of launcher===1?[0]:[-.088,.088]){
+   const w=launcher===1?.28:.16
+   box(g,x,0,-.21,w,.24,.94,blue)
+   for(const z of [-.65,-.44,.14,.23])box(g,x,0,z,w+.012,.26,.065,ink)
+   box(g,x,.125,-.18,.035,.012,.56,c,true)
+   box(g,x,0,.27,w*.8,.12,.02,c,true)
+  }
+  box(g,-.11,.16,-.15,.13,.12,.21,ink)
+  box(g,-.11,.16,-.04,.095,.07,.012,c,true)
+  return
+ }
  const hue=rail?0xffaa32:ice
  const grip=box(g,-.02,-.17,-.04,.12,.26,.15,0x394451);grip.rotation.x=-.23
  box(g,-.12,-.14,-.18,.18,.16,.23,0x202c3a)
@@ -3736,6 +3836,15 @@ function drawRadar(){
   const d=q.clone().sub(p);d.y=0;d.applyAxisAngle(new V(0,1,0),-yaw).multiplyScalar(1.65).clampLength(0,121)
   c.fillStyle=color;c.beginPath();c.arc(d.x,d.z,r,0,Math.PI*2);c.fill()
  }
+ for(const crate of arsenal){
+  const d=crate.position.clone().sub(p);d.y=0;d.applyAxisAngle(new V(0,1,0),-yaw).multiplyScalar(1.65).clampLength(0,114)
+  c.save();c.translate(d.x,d.z)
+  c.fillStyle='#061421';c.fillRect(-14,-10,28,21)
+  c.strokeStyle=c.fillStyle=crate.kind===1?'#ffad32':'#54ffff';c.lineWidth=2.5
+  c.strokeRect(-12,-8,24,17);c.fillRect(-5,-12,10,4)
+  c.fillRect(-8,-2,17,3);c.fillRect(-5,1,4,4);c.fillRect(-3,-5,6,3)
+  c.restore()
+ }
  for(const b of bots)dot(b.position,b.reactor?'#ffb73b':'#ff4d53',b.heavy?9:5)
  for(const u of squad)dot(u.position,'#51f5ff',5)
  for(const r of relays)dot(r.position,'#deff46',8)
@@ -3748,7 +3857,7 @@ function updateFront(dt){
  if(time>=radarAt){radarAt=time+.075;drawRadar()}
  if(sandbox&&time>=coreEnd)core=100
  const secs=t=>Math.ceil(t-time)+'s'
- $('gear').textContent=mech?(rig.cast?rig.cast.type.name+' '+secs(coreEnd):'R • '+coreTypes[selected].name+' '+Math.floor(core)+'%'):(surgeEnd>time?'SURGE '+secs(surgeEnd):'C • SURGE '+(surgeReady>time?secs(surgeReady):'READY'))+'   /   U • '+(rail?'RIFLE':'RAIL')
+ $('gear').textContent=mech?(rig.cast?rig.cast.type.name+' '+secs(coreEnd):'R • '+coreTypes[selected].name+' '+Math.floor(core)+'%'):(surgeEnd>time?'SURGE '+secs(surgeEnd):'C • SURGE '+(surgeReady>time?secs(surgeReady):'READY'))+'   /   U • '+(launcher?'GUN':rail?'RIFLE':'RAIL')+'   /   4 '+(owned.size?'LAUNCHER':'AT CRATE')
  const danger=bots.find(b=>b.cast&&!b.frozen&&b.cast.delay>0)||bots.find(b=>b.cast&&!b.frozen)
  $('radio').textContent=danger?'⚠ '+kits[danger.weaponId].name+' • '+danger.cast.type.name+' • '+(danger.cast.delay>0?danger.cast.type.counter: 'ACTIVE'):!sandbox&&time<4?'KESTREL  /  '+orders[mission()].toUpperCase():''
 }
